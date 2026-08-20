@@ -23,6 +23,27 @@ export type DashboardPreferences = {
   sortDirection: "asc" | "desc";
 };
 
+export const RESULT_COLUMN_KEYS = [
+  "municipality",
+  "status",
+  "record",
+  "date",
+  "documents",
+  "keywords",
+  "categories",
+  "actions"
+] as const;
+
+export type ResultColumnKey = (typeof RESULT_COLUMN_KEYS)[number];
+
+export type ResultPreferences = {
+  visibleColumns: ResultColumnKey[];
+};
+
+export const DEFAULT_RESULT_PREFERENCES: ResultPreferences = {
+  visibleColumns: [...RESULT_COLUMN_KEYS]
+};
+
 export const DEFAULT_DASHBOARD_PREFERENCES: DashboardPreferences = {
   nameFilter: "",
   countyFilter: "all",
@@ -45,6 +66,7 @@ export const appSettings = pgTable("app_settings", {
   defaultIntervalDays: integer("default_interval_days").notNull().default(7),
   baselineStart: date("baseline_start").notNull().default("2024-02-01"),
   dashboardPreferences: jsonb("dashboard_preferences").$type<DashboardPreferences>(),
+  resultPreferences: jsonb("result_preferences").$type<ResultPreferences>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 });
 

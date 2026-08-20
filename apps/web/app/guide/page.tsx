@@ -23,8 +23,8 @@ const steps = [
   {
     number: "02",
     title: "Lägg till sökord",
-    text: "I Urval kan du lägga till egna sökord som söks separat i kommunernas publika källor. Kyltorn är alltid aktiverat och söks även som kyl-torn och kyl torn. Varje träff sparar vilka sökord som gav utslag, så att du kan granska och filtrera dem senare.",
-    links: [{ href: "/", label: "Hantera sökord i Urval" }]
+    text: "I Resultat kan du lägga till egna sökord som söks separat i kommunernas publika källor. Ändringen sparas direkt. Kyltorn är alltid aktiverat och söks även som kyl-torn och kyl torn. Varje träff sparar vilka sökord som gav utslag, så att du kan granska och filtrera dem senare.",
+    links: [{ href: "/results", label: "Hantera sökord i Resultat" }]
   },
   {
     number: "03",
@@ -35,7 +35,7 @@ const steps = [
   {
     number: "04",
     title: "Granska Resultat",
-    text: "Resultat visar de sammanslagna träffarna från bevakade kommuner. På varje rad ser du bland annat status, träffande sökord och kategorier. Använd filtren för kommun, status, sökord och kategori. Klicka på kolumnrubrikerna för att sortera.",
+    text: "Resultat visar de sammanslagna träffarna från bevakade kommuner. På varje rad ser du bland annat status, träffande sökord och kategorier. Använd filtren för kommun, status, sökord och kategori. Klicka på kolumnrubrikerna för att sortera och använd kugghjulet för att visa eller dölja kolumner; valet sparas automatiskt.",
     links: [{ href: "/results", label: "Öppna Resultat" }]
   },
   {

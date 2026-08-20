@@ -13,6 +13,7 @@ import {
 } from "@kyltornet/db";
 import { asc, desc, eq } from "drizzle-orm";
 import { INTERVAL_OPTIONS } from "@kyltornet/core";
+import { parseSearchKeywords } from "../../../lib/search-keywords";
 
 export const runtime = "nodejs";
 
@@ -31,29 +32,6 @@ type SettingsBody = {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function normalizedKeyword(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("sv-SE");
-}
-
-function parseKeywords(value: unknown, fallback: string[]): { values?: Array<{ keyword: string; normalizedKeyword: string }>; error?: string } {
-  if (value === undefined) value = fallback;
-  if (!Array.isArray(value)) return { error: "Sökorden måste vara en lista" };
-  const seen = new Set<string>();
-  const parsed: Array<{ keyword: string; normalizedKeyword: string }> = [];
-  for (const item of value) {
-    if (typeof item !== "string") return { error: "Varje sökord måste vara text" };
-    const keyword = item.trim().replace(/\s+/g, " ");
-    if (keyword.length < 2 || keyword.length > 80) return { error: "Sökord måste vara mellan 2 och 80 tecken" };
-    const normalized = normalizedKeyword(keyword);
-    if (seen.has(normalized)) return { error: "Sökorden måste vara unika (oberoende av versaler)" };
-    seen.add(normalized);
-    parsed.push({ keyword, normalizedKeyword: normalized });
-  }
-  if (parsed.length > 20) return { error: "Du kan ha högst 20 aktiva sökord" };
-  if (!seen.has("kyltorn")) return { error: "Sökordet kyltorn måste finnas" };
-  return { values: parsed };
 }
 
 function parsePreferences(value: unknown, fallback: DashboardPreferences): { value?: DashboardPreferences; error?: string } {
@@ -105,27 +83,31 @@ export async function PUT(request: Request) {
       db.select().from(searchKeywords).orderBy(asc(searchKeywords.keyword))
     ]);
     const currentKeywords = existingKeywords.filter((item) => item.enabled).map((item) => item.keyword);
-    const keywordResult = parseKeywords(body.keywords, currentKeywords.length ? currentKeywords : ["kyltorn"]);
-    if (keywordResult.error || !keywordResult.values) return NextResponse.json({ error: keywordResult.error ?? "Sökorden är ogiltiga" }, { status: 400 });
+    const keywordResult = body.keywords === undefined ? undefined : parseSearchKeywords(body.keywords);
+    if (keywordResult?.error || (keywordResult && !keywordResult.values)) {
+      return NextResponse.json({ error: keywordResult.error ?? "Sökorden är ogiltiga" }, { status: 400 });
+    }
     const preferenceResult = parsePreferences(body.dashboardPreferences, storedPreferences(existingSettings[0]?.dashboardPreferences));
     if (preferenceResult.error || !preferenceResult.value) return NextResponse.json({ error: preferenceResult.error ?? "Tabellinställningarna är ogiltiga" }, { status: 400 });
 
-    const keywordValues = keywordResult.values;
+    const keywordValues = keywordResult?.values;
     const dashboardPreferences = preferenceResult.value;
     const alertEmail = body.alertEmail;
     const defaultIntervalDays = body.defaultIntervalDays as (typeof INTERVAL_OPTIONS)[number];
     const now = new Date();
     await db.transaction(async (tx) => {
-      for (const desired of keywordValues) {
-        await tx.insert(searchKeywords).values({ keyword: desired.keyword, normalizedKeyword: desired.normalizedKeyword, enabled: true, updatedAt: now }).onConflictDoUpdate({
-          target: searchKeywords.normalizedKeyword,
-          set: { keyword: desired.keyword, enabled: true, updatedAt: now }
-        });
-      }
-      const desiredNormalized = new Set(keywordValues.map((item) => item.normalizedKeyword));
-      for (const existing of existingKeywords) {
-        if (existing.normalizedKeyword !== "kyltorn" && !desiredNormalized.has(existing.normalizedKeyword) && existing.enabled) {
-          await tx.update(searchKeywords).set({ enabled: false, updatedAt: now }).where(eq(searchKeywords.id, existing.id));
+      if (keywordValues) {
+        for (const desired of keywordValues) {
+          await tx.insert(searchKeywords).values({ keyword: desired.keyword, normalizedKeyword: desired.normalizedKeyword, enabled: true, updatedAt: now }).onConflictDoUpdate({
+            target: searchKeywords.normalizedKeyword,
+            set: { keyword: desired.keyword, enabled: true, updatedAt: now }
+          });
+        }
+        const desiredNormalized = new Set(keywordValues.map((item) => item.normalizedKeyword));
+        for (const existing of existingKeywords) {
+          if (existing.normalizedKeyword !== "kyltorn" && !desiredNormalized.has(existing.normalizedKeyword) && existing.enabled) {
+            await tx.update(searchKeywords).set({ enabled: false, updatedAt: now }).where(eq(searchKeywords.id, existing.id));
+          }
         }
       }
       await tx.insert(appSettings).values({
@@ -152,7 +134,7 @@ export async function PUT(request: Request) {
         await tx.update(sources).set({ enabled }).where(eq(sources.id, relation.sourceId));
       }
     });
-    const activeKeywords = keywordValues.map((item) => item.keyword);
+    const activeKeywords = keywordValues?.map((item) => item.keyword) ?? currentKeywords;
     return NextResponse.json({ ok: true, keywords: activeKeywords, dashboardPreferences });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Databasen är inte konfigurerad" }, { status: 503 });

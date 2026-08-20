@@ -19,5 +19,5 @@ export default async function ArchivePage() {
     loadError = error;
   }
   if (!data) return <AdminShell activeTab="archive"><DatabaseNotice configured={Boolean(process.env.DATABASE_URL)} message={loadError instanceof Error ? loadError.message : undefined} /></AdminShell>;
-  return <AdminShell activeTab="archive"><div className="section-heading"><p className="eyebrow">Sparat för senare</p><h1>Arkiv</h1><p className="lede">Arkiverade ärenden och deras handlingar. Du kan återställa dem när som helst.</p></div><RecordResultsClient archivedView initialRows={data.rows} initialCategories={data.categories} initialKeywords={data.keywords} /></AdminShell>;
+  return <AdminShell activeTab="archive"><div className="section-heading"><p className="eyebrow">Sparat för senare</p><h1>Arkiv</h1><p className="lede">Arkiverade ärenden och deras handlingar. Du kan återställa dem när som helst.</p></div><RecordResultsClient archivedView initialRows={data.rows} initialCategories={data.categories} initialKeywords={data.keywords} initialPreferences={data.resultPreferences} /></AdminShell>;
 }

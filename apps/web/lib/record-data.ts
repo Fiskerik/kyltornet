@@ -1,6 +1,9 @@
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordKeywords, recordLocations, records, searchKeywords } from "@kyltornet/db";
+import { appSettings, categories, DEFAULT_RESULT_PREFERENCES, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordKeywords, recordLocations, records, searchKeywords, type ResultPreferences } from "@kyltornet/db";
 import { caseStatusRank } from "./display";
+
+export type { ResultColumnKey, ResultPreferences } from "@kyltornet/db";
+export { DEFAULT_RESULT_PREFERENCES } from "@kyltornet/db";
 
 export type RecordListItem = {
   id: string;
@@ -31,12 +34,13 @@ export async function loadRecordList(options: { municipalityId?: string; archive
     .leftJoin(recordLocations, eq(recordLocations.recordId, records.id))
     .where(where);
   const ids = rows.map(({ record }) => record.id);
-  const [categoryRows, categoryAssignments, keywordRows, keywordAssignments, documents] = await Promise.all([
+  const [categoryRows, categoryAssignments, keywordRows, keywordAssignments, documents, preferenceRows] = await Promise.all([
     db.select().from(categories).orderBy(asc(categories.name)),
     ids.length ? db.select().from(recordCategories).where(inArray(recordCategories.recordId, ids)) : [],
     db.select().from(searchKeywords).orderBy(asc(searchKeywords.keyword)),
     ids.length ? db.select().from(recordKeywords).where(inArray(recordKeywords.recordId, ids)) : [],
-    ids.length ? db.select({ recordId: recordDocuments.recordId }).from(recordDocuments).where(inArray(recordDocuments.recordId, ids)) : []
+    ids.length ? db.select({ recordId: recordDocuments.recordId }).from(recordDocuments).where(inArray(recordDocuments.recordId, ids)) : [],
+    db.select({ resultPreferences: appSettings.resultPreferences }).from(appSettings).where(eq(appSettings.id, 1)).limit(1)
   ]);
   const categoryMap = new Map<string, string[]>();
   for (const assignment of categoryAssignments) categoryMap.set(assignment.recordId, [...(categoryMap.get(assignment.recordId) ?? []), assignment.categoryId]);
@@ -63,6 +67,7 @@ export async function loadRecordList(options: { municipalityId?: string; archive
   return {
     rows: result,
     categories: categoryRows.map(({ id, name, isSystem }) => ({ id, name, isSystem })),
-    keywords: keywordRows.map(({ id, keyword, enabled }) => ({ id, keyword, enabled }))
+    keywords: keywordRows.map(({ id, keyword, enabled }) => ({ id, keyword, enabled })),
+    resultPreferences: preferenceRows[0]?.resultPreferences ?? { visibleColumns: [...DEFAULT_RESULT_PREFERENCES.visibleColumns] } satisfies ResultPreferences
   };
 }

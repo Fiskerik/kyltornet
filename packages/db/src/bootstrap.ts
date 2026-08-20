@@ -4,14 +4,15 @@ import { seedDatabase } from "./seed";
 import { appSchemaState } from "./schema";
 
 // Bump this whenever schemaStatements or seed behavior requires a new production bootstrap.
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 const schemaStateStatement = `CREATE TABLE IF NOT EXISTS app_schema_state (id integer PRIMARY KEY DEFAULT 1, version integer NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`;
 
 const schemaStatements = [
   schemaStateStatement,
   `CREATE EXTENSION IF NOT EXISTS pgcrypto`,
-  `CREATE TABLE IF NOT EXISTS app_settings (id integer PRIMARY KEY DEFAULT 1, alert_email text, default_interval_days integer NOT NULL DEFAULT 7, baseline_start date NOT NULL DEFAULT '2024-02-01', dashboard_preferences jsonb, updated_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS app_settings (id integer PRIMARY KEY DEFAULT 1, alert_email text, default_interval_days integer NOT NULL DEFAULT 7, baseline_start date NOT NULL DEFAULT '2024-02-01', dashboard_preferences jsonb, result_preferences jsonb, updated_at timestamptz NOT NULL DEFAULT now())`,
   `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS dashboard_preferences jsonb`,
+  `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS result_preferences jsonb`,
   `CREATE TABLE IF NOT EXISTS municipalities (id text PRIMARY KEY, name text NOT NULL, county text NOT NULL DEFAULT 'Stockholms län', created_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS sources (id text PRIMARY KEY, municipality_id text NOT NULL REFERENCES municipalities(id), kind text NOT NULL, base_url text, enabled boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS watches (id text PRIMARY KEY, source_id text NOT NULL UNIQUE REFERENCES sources(id), enabled boolean NOT NULL DEFAULT false, interval_days integer NOT NULL DEFAULT 7, next_run_at timestamptz, baseline_completed_at timestamptz, consecutive_failures integer NOT NULL DEFAULT 0, last_success_at timestamptz, last_error text, updated_at timestamptz NOT NULL DEFAULT now())`,
