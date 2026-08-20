@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { formatDate, inferCategoryIds, STOCKHOLM_COUNTY_MUNICIPALITIES, subtractDays, type NormalizedRecord, type RunMode } from "@kyltornet/core";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { formatDate, inferCategoryIds, MONITORED_MUNICIPALITIES, subtractDays, type NormalizedRecord, type RunMode } from "@kyltornet/core";
 import {
   appSettings,
   ensureDatabaseReady,
@@ -18,7 +18,16 @@ import {
   sources,
   watches
 } from "@kyltornet/db";
-import { collectHuddingeRecords, collectSodertaljeRecords, collectSolnaRecords, collectStockholmRecords, collectVarmdoRecords } from "@kyltornet/sources";
+import {
+  collectEskilstunaRecords,
+  collectHuddingeRecords,
+  collectNorrkopingRecords,
+  collectSodertaljeRecords,
+  collectSolnaRecords,
+  collectStockholmRecords,
+  collectVarmdoRecords,
+  collectVasterasRecords
+} from "@kyltornet/sources";
 import { Resend } from "resend";
 import { contentHash } from "./hash";
 import { shouldNotifyRecord } from "./notification";
@@ -54,6 +63,9 @@ async function collect(source: typeof sources.$inferSelect, input: { from: strin
   if (source.id === "manual-solna") return collectSolnaRecords(source.baseUrl ?? "https://lexapi.solna.se/Lex2PublishWasm", input);
   if (source.id === "manual-varmdo") return collectVarmdoRecords(source.baseUrl ?? "https://varmdo.pj.360online.com", input);
   if (source.id === "manual-sodertalje") return collectSodertaljeRecords(source.baseUrl ?? "https://diariet.sodertalje.se", input);
+  if (source.id === "manual-eskilstuna") return collectEskilstunaRecords(source.baseUrl ?? "https://www.eskilstuna.se/kommun-och-politik/ta-del-av-beslut/diarium/sok-i-kommunens-diarium", input);
+  if (source.id === "manual-norrkoping") return collectNorrkopingRecords(source.baseUrl ?? "https://diariet.norrkoping.se", input);
+  if (source.id === "manual-vasteras") return collectVasterasRecords(source.baseUrl ?? "https://e-diariet.vasteras.se", input);
   throw new Error(`Ingen adapter är implementerad för källan ${source.id}`);
 }
 
@@ -63,11 +75,22 @@ async function backfillMissingLocations(
 ) {
   const missing = await db.select({ record: records }).from(records)
     .leftJoin(recordLocations, eq(recordLocations.recordId, records.id))
-    .where(and(eq(records.sourceId, sourceId), isNull(recordLocations.recordId)));
+    .where(and(
+      eq(records.sourceId, sourceId),
+      or(
+        isNull(recordLocations.recordId),
+        inArray(recordLocations.geocodeStatus, ["pending", "failed", "not_found", "no_address"])
+      )
+    ));
   for (const { record } of missing) {
-    const municipalityName = STOCKHOLM_COUNTY_MUNICIPALITIES.find((item) => item.id === record.municipalityId)?.name ?? record.municipalityId;
-    const location = await geocodeRecord({ title: record.title, rawMetadata: record.rawMetadata }, municipalityName);
-    await db.insert(recordLocations).values({ recordId: record.id, ...location, geocodedAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    const municipality = MONITORED_MUNICIPALITIES.find((item) => item.id === record.municipalityId);
+    const municipalityName = municipality?.name ?? record.municipalityId;
+    const location = await geocodeRecord({ title: record.title, rawMetadata: record.rawMetadata }, municipalityName, fetch, municipality?.county);
+    const now = new Date();
+    await db.insert(recordLocations).values({ recordId: record.id, ...location, geocodedAt: now, updatedAt: now }).onConflictDoUpdate({
+      target: recordLocations.recordId,
+      set: { ...location, geocodedAt: now, updatedAt: now }
+    });
   }
 }
 
@@ -118,7 +141,7 @@ async function sendNotification(
       const title = detailsUrl
         ? `<a href="${escapeHtml(detailsUrl)}"><strong>${escapeHtml(record.title)}</strong></a>`
         : `<strong>${escapeHtml(record.title)}</strong>`;
-      const municipality = STOCKHOLM_COUNTY_MUNICIPALITIES.find((item) => item.id === record.municipalityId)?.name ?? record.municipalityId;
+      const municipality = MONITORED_MUNICIPALITIES.find((item) => item.id === record.municipalityId)?.name ?? record.municipalityId;
       return `<li>${title}<br/>${escapeHtml(municipality)} · ${escapeHtml(record.diaryNumber ?? "Diarienummer saknas")} · ${escapeHtml(record.registeredDate ?? "Datum saknas")}</li>`;
     }).join("");
     const result = await new Resend(apiKey).emails.send({
@@ -303,6 +326,7 @@ export async function runScanner(): Promise<ScannerResult> {
         })) found.push(stored);
         if (stored) {
           const categoryIds = inferCategoryIds(normalized.title);
+          if (normalized.documents?.length && !categoryIds.includes("handling")) categoryIds.push("handling");
           await db.insert(recordCategories).values(categoryIds.map((categoryId) => ({ recordId: stored!.id, categoryId }))).onConflictDoNothing();
           for (const document of normalized.documents ?? []) {
             await db.insert(recordDocuments).values({
@@ -329,9 +353,10 @@ export async function runScanner(): Promise<ScannerResult> {
           const existingLocation = (await db.select().from(recordLocations).where(eq(recordLocations.recordId, stored.id)).limit(1))[0];
           const extractedAddress = extractAddress(normalized);
           const addressChanged = Boolean(extractedAddress && extractedAddress !== existingLocation?.address);
-          if (!existingLocation || addressChanged || existingLocation.geocodeStatus === "pending") {
-            const municipalityName = STOCKHOLM_COUNTY_MUNICIPALITIES.find((item) => item.id === normalized.municipalityId)?.name ?? normalized.municipalityId;
-            const location = await geocodeRecord(normalized, municipalityName);
+          if (!existingLocation || addressChanged || ["pending", "failed", "not_found"].includes(existingLocation.geocodeStatus)) {
+            const municipality = MONITORED_MUNICIPALITIES.find((item) => item.id === normalized.municipalityId);
+            const municipalityName = municipality?.name ?? normalized.municipalityId;
+            const location = await geocodeRecord(normalized, municipalityName, fetch, municipality?.county);
             await db.insert(recordLocations).values({
               recordId: stored.id,
               ...location,

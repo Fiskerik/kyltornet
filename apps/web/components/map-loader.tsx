@@ -14,6 +14,7 @@ export type MapRecord = {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  geocodeStatus: string | null;
   operationalStatus: string | null;
   archived: boolean;
 };

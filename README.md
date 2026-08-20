@@ -9,13 +9,19 @@ Bevakning av nya synliga kyltornsposter i kommunala webbdiarier.
 3. Kör `pnpm db:migrate` och `pnpm db:seed` om du vill initiera databasen i förväg. Webbappen gör annars detta säkert vid första databasanropet.
 4. Kör `pnpm dev` och öppna `http://localhost:3000`.
 
-Stockholm, Solna, Huddinge, Värmdö och Södertälje använder sina verifierade publika HTTP-/JSON-flöden och behöver därför inte Playwright eller ScraperAPI. Playwright finns kvar i worker-paketet för framtida källor där en riktig webbläsare krävs.
+Kyltornet innehåller nu 31 kommuner i sex län: Stockholms läns 26 kommuner samt Eskilstuna, Gävle, Norrköping, Uppsala och Västerås. Kartan visar samma bevakningsområde och kontrollpanelen kan filtreras per län.
+
+Stockholm, Solna, Huddinge, Värmdö, Södertälje, Eskilstuna, Norrköping och Västerås använder verifierade publika HTTP-/JSON-flöden och behöver därför inte Playwright eller ScraperAPI. Gävle och Uppsala ligger kvar som manuella källor tills en relevant fungerande kommunal miljödiariesökning finns.
+
+De tre nya automatiska källorna har uttryckliga begränsningar i kommunvyn: Eskilstuna bevakar endast publicerade handlingar från de senaste 62 dagarna, Norrköpings publika diarium saknar garanterad täckning av bygg- och miljökontorets verksamhet och Västerås e-diarium är under uppbyggnad med begränsad historik. En lyckad körning ska därför tolkas som lyckad hämtning av den publika källan — inte som ett komplett myndighetsregister.
+
+Region Gävleborg, Region Uppsala och Länsstyrelsernas gemensamma diarium är användbara kompletterande källor men är inte primärkällor för kommunala kyltornsanmälningar. De kopplas därför inte felaktigt till en enskild kommun i denna version. Playwright finns kvar i worker-paketet för framtida källor där en riktig webbläsare krävs.
 
 ## Vercel
 
 Välj **Next.js** som Application Preset och låt Root Directory vara repots rot. `vercel.json` pekar byggsteget och output till `apps/web`.
 
-Koppla en Neon-databas och lägg dessutom in `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` och `CRON_SECRET`. För e-post behövs `RESEND_API_KEY` och `ALERT_FROM_EMAIL`. `SCRAPER_API_KEY` är valfri och används inte av Stockholms direkta HTTP-adapter.
+Koppla en Neon-databas och lägg dessutom in `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` och `CRON_SECRET`. För e-post behövs `RESEND_API_KEY` och `ALERT_FROM_EMAIL`. `SCRAPER_API_KEY` är valfri och används inte av de nu aktiverade direkta HTTP-/JSON-adaptrarna.
 
 Knappen **Kör alla nu** hämtar alla aktiverade kommuner direkt i en Vercel Function. Varje kommunvy har också en egen körknapp. En skyddad Vercel Cron anropar samma scanner dagligen 05.15 UTC; databasen avgör vilka kommuner som har nått sitt valda intervall. Cloud Run-workern finns kvar för framtida, tyngre Playwright-källor.
 

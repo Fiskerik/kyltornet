@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { LoadingSpinner } from "./loading-spinner";
 
 export function RunSourceButton({ sourceId, label = "Kör kommunen" }: { sourceId: string; label?: string }) {
   const router = useRouter();
@@ -22,5 +23,5 @@ export function RunSourceButton({ sourceId, label = "Kör kommunen" }: { sourceI
       setRunning(false);
     }
   }
-  return <div className="run-source"><button className="button button-primary" disabled={running} onClick={run}>{running ? "Kör…" : label}</button>{message && <span className="action-message" role="status">{message}</span>}</div>;
+  return <div className="run-source"><button className="button button-primary button-with-spinner" disabled={running} aria-busy={running} onClick={run}>{running && <LoadingSpinner />}<span>{running ? "Kör kommunen…" : label}</span></button>{message && <span className="action-message" role="status" aria-live="polite">{message}</span>}</div>;
 }

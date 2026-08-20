@@ -43,6 +43,7 @@ export interface SourceAdapter {
 export type MunicipalitySeed = {
   id: string;
   name: string;
+  county: string;
 };
 
 export const STOCKHOLM_MUNICIPALITY_ID = "stockholm";
@@ -74,4 +75,17 @@ export const STOCKHOLM_COUNTY_MUNICIPALITIES: MunicipalitySeed[] = [
   ["vaxholm", "Vaxholm"],
   ["varmdo", "Värmdö"],
   ["osteraker", "Österåker"]
-].map(([id, name]) => ({ id, name }));
+].map(([id, name]) => ({ id, name, county: "Stockholms län" }));
+
+export const CENTRAL_SWEDEN_EXPANSION_MUNICIPALITIES: MunicipalitySeed[] = [
+  { id: "eskilstuna", name: "Eskilstuna", county: "Södermanlands län" },
+  { id: "gavle", name: "Gävle", county: "Gävleborgs län" },
+  { id: "norrkoping", name: "Norrköping", county: "Östergötlands län" },
+  { id: "uppsala", name: "Uppsala", county: "Uppsala län" },
+  { id: "vasteras", name: "Västerås", county: "Västmanlands län" }
+];
+
+export const MONITORED_MUNICIPALITIES: MunicipalitySeed[] = [
+  ...STOCKHOLM_COUNTY_MUNICIPALITIES,
+  ...CENTRAL_SWEDEN_EXPANSION_MUNICIPALITIES
+];

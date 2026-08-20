@@ -13,6 +13,12 @@ import {
   uuid
 } from "drizzle-orm/pg-core";
 
+export const appSchemaState = pgTable("app_schema_state", {
+  id: integer("id").primaryKey().default(1),
+  version: integer("version").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 export const appSettings = pgTable("app_settings", {
   id: integer("id").primaryKey().default(1),
   alertEmail: text("alert_email"),

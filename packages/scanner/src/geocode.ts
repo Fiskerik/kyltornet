@@ -10,11 +10,28 @@ export type GeocodedLocation = {
   geocodeProvider: string | null;
 };
 
-const streetPattern = /\b(gata|gatan|väg|vägen|allé|allen|gränd|torg|plan|kaj|stråk|stigen|backe|terrass|park)\b/i;
+const streetPattern = /(gata(?:n)?|väg(?:en)?|allé|allen|gränd(?:en)?|torg(?:et)?|plan|kaj(?:en)?|stråk(?:et)?|stig(?:en)?|backe(?:n)?|terrass(?:en)?|park(?:en)?)(?:\s+\d|$)/i;
+const propertyDesignationPattern = /\b[\p{L}-]+\s+\d+:\d+\b/iu;
+const namedPlacePattern = /\b(IP|galleria(?:n)?|sjukhus(?:et)?|centrum|arena(?:n)?|skola(?:n)?|anläggning(?:en)?)\b/i;
 
-function metadataAddress(metadata: Record<string, unknown>): string | null {
+function metadataAddress(metadata: Record<string, unknown>, depth = 0): string | null {
   for (const [key, value] of Object.entries(metadata)) {
     if (/address|adress|besöksadress|plats/i.test(key) && typeof value === "string" && value.trim()) return value.trim();
+  }
+  if (depth >= 2) return null;
+  for (const value of Object.values(metadata)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const nested = metadataAddress(value as Record<string, unknown>, depth + 1);
+      if (nested) return nested;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          const nested = metadataAddress(item as Record<string, unknown>, depth + 1);
+          if (nested) return nested;
+        }
+      }
+    }
   }
   return null;
 }
@@ -23,9 +40,14 @@ export function extractAddress(record: Pick<NormalizedRecord, "title" | "rawMeta
   const explicit = metadataAddress(record.rawMetadata ?? {});
   if (explicit) return explicit;
   const segments = record.title.split(/[,;]|\s+-\s+/).map((value) => value.trim()).filter(Boolean);
-  const candidates = segments.filter((value) => /\d/.test(value) && !/^\d{4}(?:-|\/)/.test(value));
+  const candidates = segments.filter((value) => (/\d/.test(value) || namedPlacePattern.test(value)) && !/^\d{4}(?:-|\/)/.test(value));
   if (!candidates.length) return null;
-  return candidates.sort((left, right) => Number(streetPattern.test(right)) - Number(streetPattern.test(left)) || right.length - left.length)[0] ?? null;
+  const score = (value: string) =>
+    (streetPattern.test(value) ? 100 : 0)
+    + (/\d/.test(value) ? 50 : 0)
+    + (namedPlacePattern.test(value) ? 30 : 0)
+    - (propertyDesignationPattern.test(value) ? 90 : 0);
+  return candidates.sort((left, right) => score(right) - score(left) || right.length - left.length)[0] ?? null;
 }
 
 let lastGeocodeAt = 0;
@@ -39,7 +61,8 @@ async function throttle() {
 export async function geocodeRecord(
   record: Pick<NormalizedRecord, "title" | "rawMetadata">,
   municipalityName: string,
-  fetchFn: FetchLike = fetch
+  fetchFn: FetchLike = fetch,
+  countyName = "Stockholms län"
 ): Promise<GeocodedLocation> {
   const address = extractAddress(record);
   if (!address) return { address: null, latitude: null, longitude: null, geocodeStatus: "no_address", geocodeProvider: null };
@@ -49,7 +72,7 @@ export async function geocodeRecord(
   try {
     if (fetchFn === fetch) await throttle();
     const geocodeMunicipality = municipalityName === "Stockholms stad" ? "Stockholm" : municipalityName;
-    const query = `${address}, ${geocodeMunicipality}, Stockholms län, Sverige`;
+    const query = `${address}, ${geocodeMunicipality}, ${countyName}, Sverige`;
     const endpoint = new URL(process.env.GEOCODING_URL ?? "https://nominatim.openstreetmap.org/search");
     endpoint.searchParams.set("format", "jsonv2");
     endpoint.searchParams.set("limit", "1");

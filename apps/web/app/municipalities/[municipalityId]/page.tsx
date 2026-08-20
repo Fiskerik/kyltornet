@@ -9,6 +9,7 @@ import { hasSession } from "../../../lib/auth";
 import { loadRecordList } from "../../../lib/record-data";
 import { RecordResultsClient } from "../../../components/record-results-client";
 import { RunSourceButton } from "../../../components/run-source-button";
+import { getMunicipalitySourceInfo } from "../../../lib/municipality-source-info";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,9 @@ export default async function MunicipalityPage({ params }: PageProps) {
   const { municipality, sourceRows, recordData, latestRun } = result;
   const source = sourceRows[0];
   const automated = Boolean(source && source.source.kind !== "unsupported");
+  const sourceInfo = getMunicipalitySourceInfo(municipality.id);
+  const sourceMode = sourceInfo?.mode ?? (automated ? "automatic" : "manual");
+  const sourceModeLabel = sourceInfo?.modeLabel ?? (automated ? "Automatisk källa" : "Manuell källa");
   const highConfidenceCount = recordData.rows.filter((record) => record.confidence === "high").length;
 
   return (
@@ -63,9 +67,22 @@ export default async function MunicipalityPage({ params }: PageProps) {
           </div>
           <div className="municipality-actions">{automated && source?.source.enabled && <RunSourceButton sourceId={source.source.id} />}<div className="source-summary">
             <span className={`status-dot ${automated && source?.source.enabled ? "good" : ""}`} />
-            <div><strong>{!automated ? "Manuell källa" : source?.source.enabled ? "Bevakning aktiv" : "Bevakning avstängd"}</strong><span>{automated && source?.watch ? `Var ${source.watch.intervalDays}:e dag` : "Ingen verifierad automatisk hämtning ännu"}</span></div>
+            <div><strong>{sourceMode === "automatic" && source?.source.enabled ? "Bevakning aktiv" : sourceModeLabel}</strong><span>{sourceMode === "automatic" && source?.watch ? `Var ${source.watch.intervalDays}:e dag` : "Ingen verifierad automatisk hämtning ännu"}</span></div>
           </div></div>
         </div>
+
+        {sourceInfo && <section className="panel source-coverage-panel" aria-labelledby="source-coverage-heading">
+          <div className="panel-heading">
+            <div><h2 id="source-coverage-heading">Källans täckning</h2><p className="panel-note">Visar vad den officiella källan faktiskt täcker. En officiell webbplats innebär inte automatiskt att alla kyltornsärenden kan hämtas.</p></div>
+            <span className={`coverage-badge coverage-${sourceMode}`}>{sourceModeLabel}</span>
+          </div>
+          <div className="source-coverage-grid">
+            <div className="source-coverage-item source-coverage-link"><span className="stat-label">Officiell källa</span><a href={sourceInfo.officialUrl} target="_blank" rel="noreferrer">{sourceInfo.officialLabel} ↗</a></div>
+            <div className="source-coverage-item"><span className="stat-label">Detta täcks</span><p>{sourceInfo.coverage}</p></div>
+            <div className="source-coverage-item"><span className="stat-label">Begränsningar</span><ul>{sourceInfo.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul></div>
+            {sourceInfo.contact && <div className="source-coverage-item"><span className="stat-label">Registratorskontakt</span><a href={`mailto:${sourceInfo.contact.email}`}>{sourceInfo.contact.label}: {sourceInfo.contact.email}</a><p className="coverage-contact-note">Använd kontakten för att begära ut allmänna handlingar som inte syns i den publika sökningen.</p></div>}
+          </div>
+        </section>}
 
         <section className="stats detail-stats">
           <div className="stat"><div className="stat-label">Hittade ärenden</div><div className="stat-value">{recordData.rows.length}</div></div>

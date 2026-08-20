@@ -3,8 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { INTERVAL_OPTIONS } from "@kyltornet/core";
+import { LoadingSpinner } from "./loading-spinner";
 
-type Municipality = { id: string; name: string; enabled: boolean; automated: boolean; intervalDays: number; status: string; watchId?: string };
+type Municipality = { id: string; name: string; county: string; enabled: boolean; automated: boolean; intervalDays: number; status: string; watchId?: string };
+type MunicipalitySortKey = "name" | "county" | "enabled" | "intervalDays" | "status";
+
+const sortableHeaderStyle = { display: "inline-flex", alignItems: "center", gap: ".35rem", padding: 0, border: 0, color: "inherit", background: "transparent", font: "inherit", fontWeight: 800, letterSpacing: "inherit", textTransform: "inherit" } as const;
+const columnFilterStyle = { width: "100%", minWidth: "6rem", marginTop: ".55rem", padding: ".38rem .45rem", border: "1px solid var(--line)", borderRadius: ".5rem", color: "var(--ink)", background: "white", fontSize: ".75rem", fontWeight: 500, letterSpacing: "normal", textTransform: "none" } as const;
+const limitedCoverageIds = new Set(["eskilstuna", "norrkoping", "vasteras"]);
 
 export function DashboardClient({ initialEmail, initialInterval, initialMunicipalities }: { initialEmail: string; initialInterval: number; initialMunicipalities: Municipality[] }) {
   const [email, setEmail] = useState(initialEmail);
@@ -13,7 +19,45 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
   const [message, setMessage] = useState("");
   const [running, setRunning] = useState(false);
   const [latestStatus, setLatestStatus] = useState("Väntar på första körning");
+  const [nameFilter, setNameFilter] = useState("");
+  const [countyFilter, setCountyFilter] = useState("all");
+  const [activeFilter, setActiveFilter] = useState("all");
+  const [intervalFilter, setIntervalFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sortKey, setSortKey] = useState<MunicipalitySortKey>("name");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const activeCount = useMemo(() => municipalities.filter((item) => item.enabled).length, [municipalities]);
+  const municipalityStatuses = useMemo(() => [...new Set(municipalities.map((item) => item.status))].sort((a, b) => a.localeCompare(b, "sv")), [municipalities]);
+  const counties = useMemo(() => [...new Set(municipalities.map((item) => item.county))].sort((a, b) => a.localeCompare(b, "sv")), [municipalities]);
+  const visibleMunicipalities = useMemo(() => {
+    const normalizedName = nameFilter.trim().toLocaleLowerCase("sv-SE");
+    const filtered = municipalities.filter((item) => (!normalizedName || item.name.toLocaleLowerCase("sv-SE").includes(normalizedName))
+      && (countyFilter === "all" || item.county === countyFilter)
+      && (activeFilter === "all" || item.enabled === (activeFilter === "active"))
+      && (intervalFilter === "all" || item.intervalDays === Number(intervalFilter))
+      && (statusFilter === "all" || item.status === statusFilter));
+    const factor = sortDirection === "asc" ? 1 : -1;
+    return [...filtered].sort((left, right) => {
+      const comparison = sortKey === "name" ? left.name.localeCompare(right.name, "sv")
+        : sortKey === "county" ? left.county.localeCompare(right.county, "sv")
+        : sortKey === "enabled" ? Number(left.enabled) - Number(right.enabled)
+        : sortKey === "intervalDays" ? left.intervalDays - right.intervalDays
+        : left.status.localeCompare(right.status, "sv");
+      return comparison * factor || left.name.localeCompare(right.name, "sv");
+    });
+  }, [municipalities, nameFilter, countyFilter, activeFilter, intervalFilter, statusFilter, sortKey, sortDirection]);
+
+  function sortMunicipalities(key: MunicipalitySortKey) {
+    if (sortKey === key) setSortDirection((current) => current === "asc" ? "desc" : "asc");
+    else {
+      setSortKey(key);
+      setSortDirection("asc");
+    }
+  }
+
+  function sortIndicator(key: MunicipalitySortKey) {
+    return sortKey === key ? (sortDirection === "asc" ? "↑" : "↓") : "↕";
+  }
 
   useEffect(() => {
     fetch("/api/settings")
@@ -28,14 +72,15 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
         if (result.settings?.alertEmail) setEmail(result.settings.alertEmail);
         if (result.settings?.defaultIntervalDays) setDefaultInterval(result.settings.defaultIntervalDays);
         if (Array.isArray(result.municipalities)) {
-          setMunicipalities(result.municipalities.map((row: { municipality: { id: string; name: string }; source: { kind: string; enabled: boolean } | null; watch: { id: string; enabled: boolean; intervalDays: number; lastError: string | null; lastSuccessAt: string | null } | null }) => ({
+          setMunicipalities(result.municipalities.map((row: { municipality: { id: string; name: string; county: string }; source: { kind: string; enabled: boolean } | null; watch: { id: string; enabled: boolean; intervalDays: number; lastError: string | null; lastSuccessAt: string | null } | null }) => ({
             id: row.municipality.id,
             name: row.municipality.name,
+            county: row.municipality.county,
             enabled: row.watch?.enabled ?? false,
             automated: Boolean(row.source && row.source.kind !== "unsupported"),
             intervalDays: row.watch?.intervalDays ?? result.settings?.defaultIntervalDays ?? 7,
             watchId: row.watch?.id,
-            status: !row.source ? "Inte konfigurerad" : row.source.kind === "unsupported" ? "Manuell källa" : row.watch?.lastError ? "Fel vid senaste körning" : row.watch?.lastSuccessAt ? "Senaste körning lyckades" : row.source.enabled ? "Källa redo" : "Avstängd"
+            status: !row.source ? "Inte konfigurerad" : row.source.kind === "unsupported" ? "Manuell källa" : row.watch?.lastError ? "Fel vid senaste körning" : row.watch?.lastSuccessAt ? `Senaste körning lyckades${limitedCoverageIds.has(row.municipality.id) ? " · begränsad täckning" : ""}` : row.source.enabled ? limitedCoverageIds.has(row.municipality.id) ? "Källa redo · begränsad täckning" : "Källa redo" : "Avstängd"
           })));
         }
       })
@@ -79,12 +124,22 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
   return (
     <>
       <div className="hero">
-        <div><p className="eyebrow">Stockholms län · kontrollpanel</p><h1>Se nya kyltorn innan de försvinner i diariet.</h1><p className="lede">Konfigurera bevakning av kommunernas synliga webbdiarieposter. Systemet gör en tyst baslinje först och mejlar därefter nya tydliga träffar.</p></div>
-        <div className="hero-actions"><button className="button button-primary" disabled={running} onClick={runNow}>{running ? "Kör…" : "Kör alla nu"}</button></div>
+        <div><p className="eyebrow">Mellansverige · kontrollpanel</p><h1>Se nya kyltorn innan de försvinner i diariet.</h1><p className="lede">Konfigurera bevakning av kommunernas synliga webbdiarieposter. Systemet gör en tyst baslinje först och mejlar därefter nya tydliga träffar.</p></div>
+        <div className="hero-actions"><button className="button button-primary button-with-spinner" disabled={running} aria-busy={running} onClick={runNow}>{running && <LoadingSpinner />}<span>{running ? "Kör alla…" : "Kör alla nu"}</span></button></div>
       </div>
-      <section className="stats"><div className="stat"><div className="stat-label">Aktiva kommuner</div><div className="stat-value">{activeCount}<span style={{ color: "var(--muted)", fontSize: "1rem", fontWeight: 500 }}> / 26</span></div></div><div className="stat"><div className="stat-label">Standardintervall</div><div className="stat-value">{defaultInterval}<span style={{ color: "var(--muted)", fontSize: "1rem", fontWeight: 500 }}> dagar</span></div></div><div className="stat"><div className="stat-label">Senaste status</div><div className="stat-value" style={{ fontSize: "1.35rem" }}>{latestStatus}</div></div></section>
-      <section className="panel"><div className="panel-heading"><div><h2>Kommunurval</h2><p className="panel-note">Kör alla nu söker i samtliga aktiverade kommuner. Klicka på en kommun för att söka och filtrera enbart där.</p></div><button className="button button-primary" onClick={save}>Spara ändringar</button></div><div className="table-wrap"><table><thead><tr><th>Kommun</th><th>Aktiv</th><th>Intervall</th><th>Status</th><th><span className="sr-only">Detaljer</span></th></tr></thead><tbody>{municipalities.map((municipality) => <tr className="municipality-row" key={municipality.id}><td className="municipality-name"><Link className="municipality-link" href={`/municipalities/${municipality.id}`}>{municipality.name}</Link></td><td><button disabled={!municipality.automated} aria-label={municipality.automated ? `${municipality.enabled ? "Inaktivera" : "Aktivera"} ${municipality.name}` : `${municipality.name} saknar automatisk källa`} className={`toggle ${municipality.enabled ? "active" : ""}`} onClick={() => toggle(municipality.id)}><span /></button></td><td><select disabled={!municipality.automated} className="select" value={municipality.intervalDays} onChange={(event) => setMunicipalities((items) => items.map((item) => item.id === municipality.id ? { ...item, intervalDays: Number(event.target.value) } : item))}>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></td><td><span className="status"><span className={`status-dot ${municipality.enabled ? "good" : ""}`} />{municipality.status}</span></td><td className="row-action-cell"><Link className="row-link" aria-label={`Öppna ${municipality.name}`} href={`/municipalities/${municipality.id}`}>Öppna <span aria-hidden="true">→</span></Link></td></tr>)}</tbody></table></div></section>
-      <section className="panel"><div className="panel-heading"><div><h2>Notifiering</h2><p className="panel-note">Ett samlingsmejl skickas när en körning hittar nya tydliga träffar.</p></div><span className="status">{message}</span></div><div className="settings-grid"><div className="field"><label htmlFor="email">Mottagaradress</label><input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="du@example.se" /></div><div className="field"><label htmlFor="default-interval">Standardintervall</label><select id="default-interval" className="select" value={defaultInterval} onChange={(event) => setDefaultInterval(Number(event.target.value))}>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></div></div></section>
+      <section className="stats"><div className="stat"><div className="stat-label">Aktiva kommuner</div><div className="stat-value">{activeCount}<span style={{ color: "var(--muted)", fontSize: "1rem", fontWeight: 500 }}> / {municipalities.length}</span></div></div><div className="stat"><div className="stat-label">Standardintervall</div><div className="stat-value">{defaultInterval}<span style={{ color: "var(--muted)", fontSize: "1rem", fontWeight: 500 }}> dagar</span></div></div><div className="stat"><div className="stat-label">Senaste status</div><div className="stat-value" style={{ fontSize: "1.35rem" }}>{latestStatus}</div></div></section>
+      <section className="panel">
+        <div className="panel-heading"><div><h2>Kommunurval</h2><p className="panel-note">Kör alla nu söker i samtliga aktiverade kommuner. Klicka på en rubrik för att sortera och använd fälten under rubrikerna för att filtrera. {visibleMunicipalities.length} av {municipalities.length} kommuner visas.</p></div><button className="button button-primary" onClick={save}>Spara ändringar</button></div>
+        <div className="table-wrap"><table><thead><tr>
+          <th aria-sort={sortKey === "name" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("name")}>Kommun <span aria-hidden="true">{sortIndicator("name")}</span></button><input aria-label="Filtrera på kommunnamn" style={columnFilterStyle} value={nameFilter} onChange={(event) => setNameFilter(event.target.value)} placeholder="Filtrera…" /></th>
+          <th aria-sort={sortKey === "county" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("county")}>Län <span aria-hidden="true">{sortIndicator("county")}</span></button><select aria-label="Filtrera på län" style={columnFilterStyle} value={countyFilter} onChange={(event) => setCountyFilter(event.target.value)}><option value="all">Alla län</option>{counties.map((county) => <option key={county} value={county}>{county}</option>)}</select></th>
+          <th aria-sort={sortKey === "enabled" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("enabled")}>Aktiv <span aria-hidden="true">{sortIndicator("enabled")}</span></button><select aria-label="Filtrera på aktiv bevakning" style={columnFilterStyle} value={activeFilter} onChange={(event) => setActiveFilter(event.target.value)}><option value="all">Alla</option><option value="active">Aktiva</option><option value="inactive">Inaktiva</option></select></th>
+          <th aria-sort={sortKey === "intervalDays" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("intervalDays")}>Intervall <span aria-hidden="true">{sortIndicator("intervalDays")}</span></button><select aria-label="Filtrera på intervall" style={columnFilterStyle} value={intervalFilter} onChange={(event) => setIntervalFilter(event.target.value)}><option value="all">Alla</option>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></th>
+          <th aria-sort={sortKey === "status" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("status")}>Status <span aria-hidden="true">{sortIndicator("status")}</span></button><select aria-label="Filtrera på källstatus" style={columnFilterStyle} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Alla statusar</option>{municipalityStatuses.map((item) => <option key={item} value={item}>{item}</option>)}</select></th>
+          <th><span className="sr-only">Detaljer</span></th>
+        </tr></thead><tbody>{visibleMunicipalities.length === 0 ? <tr><td colSpan={6}><div className="empty">Inga kommuner matchar filtren.</div></td></tr> : visibleMunicipalities.map((municipality) => <tr className="municipality-row" key={municipality.id}><td className="municipality-name"><Link className="municipality-link" href={`/municipalities/${municipality.id}`}>{municipality.name}</Link></td><td>{municipality.county}</td><td><button disabled={!municipality.automated} aria-label={municipality.automated ? `${municipality.enabled ? "Inaktivera" : "Aktivera"} ${municipality.name}` : `${municipality.name} saknar automatisk källa`} className={`toggle ${municipality.enabled ? "active" : ""}`} onClick={() => toggle(municipality.id)}><span /></button></td><td><select disabled={!municipality.automated} className="select" value={municipality.intervalDays} onChange={(event) => setMunicipalities((items) => items.map((item) => item.id === municipality.id ? { ...item, intervalDays: Number(event.target.value) } : item))}>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></td><td><span className="status"><span className={`status-dot ${municipality.enabled ? "good" : ""}`} />{municipality.status}</span></td><td className="row-action-cell"><Link className="row-link" aria-label={`Öppna ${municipality.name}`} href={`/municipalities/${municipality.id}`}>Öppna <span aria-hidden="true">→</span></Link></td></tr>)}</tbody></table></div>
+      </section>
+      <section className="panel"><div className="panel-heading"><div><h2>Notifiering</h2><p className="panel-note">Ett samlingsmejl skickas när en körning hittar nya tydliga träffar.</p></div><span className="status" role="status" aria-live="polite">{message}</span></div><div className="settings-grid"><div className="field"><label htmlFor="email">Mottagaradress</label><input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="du@example.se" /></div><div className="field"><label htmlFor="default-interval">Standardintervall</label><select id="default-interval" className="select" value={defaultInterval} onChange={(event) => setDefaultInterval(Number(event.target.value))}>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></div></div></section>
     </>
   );
 }

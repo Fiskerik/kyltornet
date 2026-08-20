@@ -3,7 +3,7 @@
 
 The input is SCB's CC0 "Digitala gränser" municipality shapefile in
 SWEREF 99 TM (EPSG:3006).  The generated GeoJSON is WGS 84 (EPSG:4326) and
-contains only Stockholm County's 26 municipalities.
+contains the municipalities currently included in Kyltornet's monitoring area.
 
 Dependencies (kept out of the application runtime):
     pip install pyshp pyproj shapely
@@ -38,7 +38,7 @@ SCB_SOURCE_URL = (
 )
 DEFAULT_OUTPUT = Path("apps/web/public/stockholm-municipalities.geojson")
 
-# The IDs match STOCKHOLM_COUNTY_MUNICIPALITIES in packages/core/src/types.ts.
+# The IDs match MONITORED_MUNICIPALITIES in packages/core/src/types.ts.
 # Codes are SCB's current four-digit municipality codes.
 MUNICIPALITIES: dict[str, tuple[str, str]] = {
     "0114": ("upplands-vasby", "Upplands Väsby"),
@@ -67,6 +67,11 @@ MUNICIPALITIES: dict[str, tuple[str, str]] = {
     "0188": ("norrtalje", "Norrtälje"),
     "0191": ("sigtuna", "Sigtuna"),
     "0192": ("nynashamn", "Nynäshamn"),
+    "0380": ("uppsala", "Uppsala"),
+    "0484": ("eskilstuna", "Eskilstuna"),
+    "0581": ("norrkoping", "Norrköping"),
+    "1980": ("vasteras", "Västerås"),
+    "2180": ("gavle", "Gävle"),
 }
 
 # A stable, reasonably colour-blind-friendly palette for the boundary lines.
@@ -97,6 +102,11 @@ COLORS = [
     "#ca8a04",
     "#e11d48",
     "#059669",
+    "#7f1d1d",
+    "#115e59",
+    "#4c1d95",
+    "#854d0e",
+    "#1e3a8a",
 ]
 COLORS_BY_ID = {
     municipality_id: COLORS[index]
@@ -151,7 +161,8 @@ def local_shapefile(input_path: Path, workdir: Path) -> Path:
 
 def generate(shapefile_path: Path, output: Path) -> None:
     transformer = Transformer.from_crs("EPSG:3006", "EPSG:4326", always_xy=True)
-    reader = shapefile.Reader(str(shapefile_path))
+    # SCB's DBF text is encoded as Latin-1/Windows-1252 rather than UTF-8.
+    reader = shapefile.Reader(str(shapefile_path), encoding="latin1")
     found: dict[str, dict[str, Any]] = {}
 
     for shape_record in reader.iterShapeRecords():
@@ -187,11 +198,13 @@ def generate(shapefile_path: Path, output: Path) -> None:
             "geometry": mapping(geometry),
         }
 
+    reader.close()
+
     missing = sorted(set(MUNICIPALITIES) - set(found))
     if missing:
-        raise RuntimeError(f"Missing Stockholm County municipalities: {', '.join(missing)}")
-    if len(found) != 26:
-        raise RuntimeError(f"Expected 26 municipalities, generated {len(found)}")
+        raise RuntimeError(f"Missing monitored municipalities: {', '.join(missing)}")
+    if len(found) != len(MUNICIPALITIES):
+        raise RuntimeError(f"Expected {len(MUNICIPALITIES)} municipalities, generated {len(found)}")
 
     feature_collection = {
         "type": "FeatureCollection",
@@ -219,7 +232,7 @@ def main() -> None:
         workdir = Path(temporary)
         source = local_shapefile(args.input, workdir) if args.input else download_and_find_shapefile(args.source_url, workdir)
         generate(source, args.output)
-    print(f"Wrote {args.output} (26 municipalities, EPSG:4326)")
+    print(f"Wrote {args.output} ({len(MUNICIPALITIES)} municipalities, EPSG:4326)")
 
 
 if __name__ == "__main__":

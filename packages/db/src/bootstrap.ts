@@ -1,8 +1,14 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createDb, type Database } from "./client";
 import { seedDatabase } from "./seed";
+import { appSchemaState } from "./schema";
+
+// Bump this whenever schemaStatements or seed behavior requires a new production bootstrap.
+const CURRENT_SCHEMA_VERSION = 2;
+const schemaStateStatement = `CREATE TABLE IF NOT EXISTS app_schema_state (id integer PRIMARY KEY DEFAULT 1, version integer NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`;
 
 const schemaStatements = [
+  schemaStateStatement,
   `CREATE EXTENSION IF NOT EXISTS pgcrypto`,
   `CREATE TABLE IF NOT EXISTS app_settings (id integer PRIMARY KEY DEFAULT 1, alert_email text, default_interval_days integer NOT NULL DEFAULT 7, baseline_start date NOT NULL DEFAULT '2024-02-01', updated_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS municipalities (id text PRIMARY KEY, name text NOT NULL, county text NOT NULL DEFAULT 'Stockholms län', created_at timestamptz NOT NULL DEFAULT now())`,
@@ -27,8 +33,20 @@ let initialization: Promise<Database> | undefined;
 
 async function initializeDatabase(): Promise<Database> {
   const db = createDb();
+  let state: { version: number } | undefined;
+  try {
+    state = (await db.select({ version: appSchemaState.version }).from(appSchemaState).where(eq(appSchemaState.id, 1)).limit(1))[0];
+  } catch {
+    // Existing installations predate the fast schema marker. Create it once, then run the full bootstrap below.
+    await db.execute(sql.raw(schemaStateStatement));
+  }
+  if (state && state.version >= CURRENT_SCHEMA_VERSION) return db;
   for (const statement of schemaStatements) await db.execute(sql.raw(statement));
   await seedDatabase(db);
+  await db.insert(appSchemaState).values({ id: 1, version: CURRENT_SCHEMA_VERSION }).onConflictDoUpdate({
+    target: appSchemaState.id,
+    set: { version: CURRENT_SCHEMA_VERSION, updatedAt: new Date() }
+  });
   return db;
 }
 

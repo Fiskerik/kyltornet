@@ -1,19 +1,25 @@
-import { DEFAULT_CATEGORIES, STOCKHOLM_COUNTY_MUNICIPALITIES } from "@kyltornet/core";
+import { DEFAULT_CATEGORIES, MONITORED_MUNICIPALITIES } from "@kyltornet/core";
 import { eq, sql } from "drizzle-orm";
 import { createDb, type Database } from "./client";
 import { appSettings, categories, municipalities, sources, watches } from "./schema";
 
 export async function seedDatabase(db: Database = createDb()) {
-  await db.insert(municipalities).values(STOCKHOLM_COUNTY_MUNICIPALITIES).onConflictDoNothing();
+  await db.insert(municipalities).values(MONITORED_MUNICIPALITIES).onConflictDoUpdate({
+    target: municipalities.id,
+    set: { county: sql`excluded.county`, name: sql`excluded.name` }
+  });
   await db.insert(appSettings).values({ id: 1 }).onConflictDoNothing();
   await db.insert(categories).values(DEFAULT_CATEGORIES.map((category) => ({ ...category }))).onConflictDoNothing();
-  const sourceRows = STOCKHOLM_COUNTY_MUNICIPALITIES.map((municipality) => {
+  const sourceRows = MONITORED_MUNICIPALITIES.map((municipality) => {
     const supported = {
       stockholm: { id: "stockholm-webbdiarium", kind: "http-json", baseUrl: process.env.STOCKHOLM_SOURCE_BASE_URL ?? "https://etjanster.stockholm.se/MiljoforvaltningensDiarium" },
+      eskilstuna: { id: "manual-eskilstuna", kind: "http-json", baseUrl: process.env.ESKILSTUNA_SOURCE_BASE_URL ?? "https://www.eskilstuna.se/kommun-och-politik/ta-del-av-beslut/diarium/sok-i-kommunens-diarium" },
       huddinge: { id: "manual-huddinge", kind: "html", baseUrl: process.env.HUDDINGE_SOURCE_BASE_URL ?? "https://externtdiarium.huddinge.se" },
+      norrkoping: { id: "manual-norrkoping", kind: "http-json", baseUrl: process.env.NORRKOPING_SOURCE_BASE_URL ?? "https://diariet.norrkoping.se" },
       solna: { id: "manual-solna", kind: "http-json", baseUrl: process.env.SOLNA_SOURCE_BASE_URL ?? "https://lexapi.solna.se/Lex2PublishWasm" },
       sodertalje: { id: "manual-sodertalje", kind: "http-json", baseUrl: process.env.SODERTALJE_SOURCE_BASE_URL ?? "https://diariet.sodertalje.se" },
-      varmdo: { id: "manual-varmdo", kind: "html", baseUrl: process.env.VARMDO_SOURCE_BASE_URL ?? "https://varmdo.pj.360online.com" }
+      varmdo: { id: "manual-varmdo", kind: "html", baseUrl: process.env.VARMDO_SOURCE_BASE_URL ?? "https://varmdo.pj.360online.com" },
+      vasteras: { id: "manual-vasteras", kind: "http-json", baseUrl: process.env.VASTERAS_SOURCE_BASE_URL ?? "https://e-diariet.vasteras.se" }
     }[municipality.id];
     const sourceId = supported?.id ?? `manual-${municipality.id}`;
     return {

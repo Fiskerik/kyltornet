@@ -1,0 +1,33 @@
+{
+  "search": {
+    "hits": 2,
+    "items": [
+      {
+        "id": 17,
+        "diarie": "MOKN 2026/00042",
+        "diary_name": "MOKN",
+        "doctype": 4,
+        "title": "Anmälan av kyltorn, Testgatan 1",
+        "status": "Pågående",
+        "object_link": "?t=4&d=9001&n=MOKN"
+      },
+      {
+        "id": 18,
+        "diarie": "MOKN 2026/00042",
+        "diary_name": "MOKN",
+        "doctype": 4,
+        "title": "Beslut om kyltorn, Testgatan 1",
+        "status": "Pågående",
+        "object_link": "?t=4&d=9002&n=MOKN"
+      }
+    ]
+  },
+  "details": {
+    "diarie": "MOKN 2026/00042",
+    "status": "Pågående",
+    "registered_date": "2026-08-01",
+    "classification_code": "6.8.2",
+    "dok_id": "9001",
+    "documents": []
+  }
+}
