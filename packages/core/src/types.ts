@@ -1,0 +1,67 @@
+export const INTERVAL_OPTIONS = [1, 3, 7, 14, 30] as const;
+export type IntervalDays = (typeof INTERVAL_OPTIONS)[number];
+
+export type AdapterKind = "http-json" | "html" | "playwright" | "unsupported";
+export type Confidence = "high" | "review" | "irrelevant";
+export type RunMode = "baseline" | "scheduled" | "manual";
+
+export type NormalizedRecord = {
+  externalId: string;
+  municipalityId: string;
+  diaryNumber: string | null;
+  title: string;
+  status: string | null;
+  registeredDate: string | null;
+  classificationCode: string | null;
+  sourceUrl: string;
+  confidence: Confidence;
+  rawMetadata: Record<string, unknown>;
+};
+
+export type AdapterInput = {
+  from: string;
+  to: string;
+  runId: string;
+};
+
+export interface SourceAdapter {
+  readonly id: string;
+  readonly kind: AdapterKind;
+  collect(input: AdapterInput): Promise<NormalizedRecord[]>;
+}
+
+export type MunicipalitySeed = {
+  id: string;
+  name: string;
+};
+
+export const STOCKHOLM_MUNICIPALITY_ID = "stockholm";
+
+export const STOCKHOLM_COUNTY_MUNICIPALITIES: MunicipalitySeed[] = [
+  ["botkyrka", "Botkyrka"],
+  ["danderyd", "Danderyd"],
+  ["ekero", "Ekerö"],
+  ["haninge", "Haninge"],
+  ["huddinge", "Huddinge"],
+  ["jarfalla", "Järfälla"],
+  ["lidingo", "Lidingö"],
+  ["nacka", "Nacka"],
+  ["norrtalje", "Norrtälje"],
+  ["nykvarn", "Nykvarn"],
+  ["nynashamn", "Nynäshamn"],
+  ["salem", "Salem"],
+  ["sigtuna", "Sigtuna"],
+  ["sollentuna", "Sollentuna"],
+  ["solna", "Solna"],
+  ["stockholm", "Stockholms stad"],
+  ["sundbyberg", "Sundbyberg"],
+  ["sodertalje", "Södertälje"],
+  ["tyreso", "Tyresö"],
+  ["taby", "Täby"],
+  ["upplands-bro", "Upplands-Bro"],
+  ["upplands-vasby", "Upplands Väsby"],
+  ["vallentuna", "Vallentuna"],
+  ["vaxholm", "Vaxholm"],
+  ["varmdo", "Värmdö"],
+  ["osteraker", "Österåker"]
+].map(([id, name]) => ({ id, name }));

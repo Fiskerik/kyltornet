@@ -1,0 +1,6 @@
+project_id      = "your-gcp-project"
+region          = "europe-north1"
+image           = "europe-north1-docker.pkg.dev/your-gcp-project/kyltornet/worker:latest"
+database_url    = "postgresql://..."
+resend_api_key  = "re_..."
+alert_from_email = "Kyltornsbevakning <alerts@example.se>"

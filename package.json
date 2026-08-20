@@ -1,0 +1,19 @@
+{
+  "name": "kyltornet",
+  "private": true,
+  "packageManager": "pnpm@11.19.0",
+  "scripts": {
+    "build": "pnpm --filter @kyltornet/web build && pnpm --filter @kyltornet/worker build",
+    "dev": "pnpm --filter @kyltornet/web dev",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @kyltornet/db db:generate",
+    "db:migrate": "pnpm --filter @kyltornet/db db:migrate",
+    "db:seed": "pnpm --filter @kyltornet/db db:seed"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3"
+  }
+}

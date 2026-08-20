@@ -1,0 +1,43 @@
+import { NextResponse } from "next/server";
+import { hasSession } from "../../../lib/auth";
+import { createDb, appSettings, municipalities, sources, watches } from "@kyltornet/db";
+import { eq } from "drizzle-orm";
+import { INTERVAL_OPTIONS } from "@kyltornet/core";
+
+export const runtime = "nodejs";
+
+export async function PUT(request: Request) {
+  const { cookies } = await import("next/headers");
+  if (!(await hasSession(await cookies()))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = (await request.json()) as { alertEmail?: string; defaultIntervalDays?: number; watches?: Array<{ id: string; enabled: boolean; intervalDays: number }> };
+  if (!body.alertEmail || !/^\S+@\S+\.\S+$/.test(body.alertEmail)) return NextResponse.json({ error: "Ogiltig e-postadress" }, { status: 400 });
+  if (!INTERVAL_OPTIONS.includes(body.defaultIntervalDays as (typeof INTERVAL_OPTIONS)[number])) return NextResponse.json({ error: "Ogiltigt intervall" }, { status: 400 });
+  try {
+    const db = createDb();
+    await db.update(appSettings).set({ alertEmail: body.alertEmail, defaultIntervalDays: body.defaultIntervalDays, updatedAt: new Date() }).where(eq(appSettings.id, 1));
+    for (const watch of body.watches ?? []) {
+      if (!INTERVAL_OPTIONS.includes(watch.intervalDays as (typeof INTERVAL_OPTIONS)[number])) continue;
+      await db.update(watches).set({ enabled: watch.enabled, intervalDays: watch.intervalDays, updatedAt: new Date() }).where(eq(watches.id, watch.id));
+      const source = (await db.select({ sourceId: watches.sourceId }).from(watches).where(eq(watches.id, watch.id)))[0];
+      if (source) await db.update(sources).set({ enabled: watch.enabled }).where(eq(sources.id, source.sourceId));
+    }
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Databasen är inte konfigurerad" }, { status: 503 });
+  }
+}
+
+export async function GET() {
+  const { cookies } = await import("next/headers");
+  if (!(await hasSession(await cookies()))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const db = createDb();
+    const [settings, municipalityRows] = await Promise.all([
+      db.select().from(appSettings).where(eq(appSettings.id, 1)),
+      db.select({ municipality: municipalities, source: sources, watch: watches }).from(municipalities).leftJoin(sources, eq(sources.municipalityId, municipalities.id)).leftJoin(watches, eq(watches.sourceId, sources.id))
+    ]);
+    return NextResponse.json({ settings: settings[0] ?? null, municipalities: municipalityRows });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Databasen är inte konfigurerad" }, { status: 503 });
+  }
+}
