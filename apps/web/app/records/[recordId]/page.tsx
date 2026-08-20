@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
-import { ensureDatabaseReady, municipalities, records, recordDocuments, recordVersions, sources } from "@kyltornet/db";
+import { asc, desc, eq } from "drizzle-orm";
+import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordLocations, records, recordVersions, sources } from "@kyltornet/db";
 import { AdminShell, DatabaseNotice } from "../../../components/admin-shell";
-import { collectExternalLinks, confidenceLabel, displayMetadata, formatDate, safeExternalUrl } from "../../../lib/display";
+import { buildRequestEmail, caseStatusKind, caseStatusLabel, collectExternalLinks, confidenceLabel, displayMetadata, formatDate, safeExternalUrl } from "../../../lib/display";
 import { hasSession } from "../../../lib/auth";
+import { RecordManager } from "../../../components/record-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,15 @@ type PageProps = { params: Promise<{ recordId: string }> };
 async function loadRecord(recordId: string) {
   try {
     const db = await ensureDatabaseReady();
-    const [rows, versions, documents] = await Promise.all([
+    const [rows, versions, documents, categoryRows, assignments, location] = await Promise.all([
       db.select({ record: records, municipality: municipalities, source: sources }).from(records).innerJoin(municipalities, eq(records.municipalityId, municipalities.id)).innerJoin(sources, eq(records.sourceId, sources.id)).where(eq(records.id, recordId)).limit(1),
       db.select().from(recordVersions).where(eq(recordVersions.recordId, recordId)).orderBy(desc(recordVersions.createdAt)),
-      db.select().from(recordDocuments).where(eq(recordDocuments.recordId, recordId)).orderBy(desc(recordDocuments.statusDate), desc(recordDocuments.lastSeenAt))
+      db.select().from(recordDocuments).where(eq(recordDocuments.recordId, recordId)).orderBy(desc(recordDocuments.statusDate), desc(recordDocuments.lastSeenAt)),
+      db.select().from(categories).orderBy(asc(categories.name)),
+      db.select().from(recordCategories).where(eq(recordCategories.recordId, recordId)),
+      db.select().from(recordLocations).where(eq(recordLocations.recordId, recordId)).limit(1)
     ]);
-    return { ok: true as const, row: rows[0] ?? null, versions, documents };
+    return { ok: true as const, row: rows[0] ?? null, versions, documents, categoryRows, assignments, location: location[0] ?? null };
   } catch (error) {
     return { ok: false as const, error };
   }
@@ -43,15 +47,16 @@ export default async function RecordPage({ params }: PageProps) {
   }
   if (!result.row) notFound();
 
-  const { row, versions, documents } = result;
+  const { row, versions, documents, categoryRows, assignments, location } = result;
   const metadata = row.record.rawMetadata ?? {};
   const links = collectExternalLinks(metadata, row.record.sourceUrl);
   const metadataRows = displayMetadata(metadata);
   const documentLinks = documents.map((document) => ({ document, requestUrl: safeExternalUrl(document.requestUrl) })).filter((item): item is { document: (typeof documents)[number]; requestUrl: string } => Boolean(item.requestUrl));
   const sourceHost = safeExternalUrl(row.record.sourceUrl) ? new URL(row.record.sourceUrl).hostname.replace(/^www\./, "") : "kommunens diarium";
+  const caseRequestEmail = buildRequestEmail({ municipalityId: row.municipality.id, diaryNumber: row.record.diaryNumber, title: row.record.title });
 
   return (
-    <AdminShell backHref={`/municipalities/${row.municipality.id}`} backLabel={row.municipality.name}>
+    <AdminShell activeTab={row.record.archivedAt ? "archive" : "results"} backHref={`/municipalities/${row.municipality.id}`} backLabel={row.municipality.name}>
         <article>
           <div className="record-detail-heading">
             <div>
@@ -68,8 +73,9 @@ export default async function RecordPage({ params }: PageProps) {
                 <div><dt>Kommun</dt><dd><Link href={`/municipalities/${row.municipality.id}`}>{row.municipality.name}</Link></dd></div>
                 <div><dt>Diarienummer</dt><dd>{row.record.diaryNumber ?? "Saknas"}</dd></div>
                 <div><dt>Registrerat</dt><dd>{formatDate(row.record.registeredDate)}</dd></div>
-                <div><dt>Status</dt><dd>{row.record.status ?? "Saknas"}</dd></div>
+                <div><dt>Status</dt><dd><span className={`case-status case-status-${caseStatusKind(row.record.status)}`}>{caseStatusLabel(row.record.status)}</span></dd></div>
                 <div><dt>Klassificeringskod</dt><dd>{row.record.classificationCode ?? "Saknas"}</dd></div>
+                {location?.address && <div><dt>Adress/plats</dt><dd>{location.address}{location.latitude && location.longitude ? " (geokodad, ungefärlig position)" : ""}</dd></div>}
                 <div><dt>Först upptäckt</dt><dd>{formatDate(row.record.firstSeenAt, true)}</dd></div>
                 <div><dt>Senast sedd</dt><dd>{formatDate(row.record.lastSeenAt, true)}</dd></div>
                 {metadataRows.map((item) => <div key={item.key}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
@@ -80,6 +86,7 @@ export default async function RecordPage({ params }: PageProps) {
               <section className="panel source-panel">
                 <div className="panel-heading"><div><h2>Original och handlingar</h2><p className="panel-note">Länkar öppnas hos kommunen i en ny flik.</p></div></div>
                 {links.length ? <div className="external-links">{links.map((link) => <a className="external-link" href={link.href} target="_blank" rel="noreferrer noopener" key={link.href}><span>{link.label}</span><small>{new URL(link.href).hostname.replace(/^www\./, "")}</small><b aria-hidden="true">↗</b></a>)}</div> : <div className="empty">Källan innehöll ingen separat publik ärendelänk.</div>}
+                {caseRequestEmail && <a className="prefilled-request case-request" href={caseRequestEmail}>Begär ut ärendet med diarienummer och rubrik ifyllda</a>}
                 <p className="source-caption">Källa: {sourceHost}. Kyltornet sparar endast offentlig diarimetadata, inte dokumentfiler.</p>
               </section>
 
@@ -88,10 +95,14 @@ export default async function RecordPage({ params }: PageProps) {
                 {documentLinks.length ? <div className="external-links">{documentLinks.map(({ document, requestUrl }) => {
                   const label = document.type || document.subtitle || "Diariehandling";
                   const detail = [document.subtitle, document.status, document.statusDate ? formatDate(document.statusDate) : null].filter(Boolean).join(" · ");
-                  return <a className="external-link" href={requestUrl} target="_blank" rel="noreferrer noopener" key={document.id}><span>Begär ut handling · {label}</span><small>{detail || "Metadata registrerad"}</small><b aria-hidden="true">↗</b></a>;
+                  const requestEmail = buildRequestEmail({ municipalityId: row.municipality.id, diaryNumber: row.record.diaryNumber, title: row.record.title, documentLabel: detail || label });
+                  const actionLabel = /\/download\//i.test(requestUrl) ? "Öppna publicerad handling" : /kontakta-oss/i.test(requestUrl) ? "Öppna kommunens kontaktformulär" : "Visa handlingens metadata";
+                  return <div className="document-request" key={document.id}><a className="external-link" href={requestUrl} target="_blank" rel="noreferrer noopener"><span>{actionLabel} · {label}</span><small>{detail || "Metadata registrerad"}</small><b aria-hidden="true">↗</b></a>{requestEmail && <a className="prefilled-request" href={requestEmail}>Begär ut med ärendeuppgifter ifyllda</a>}</div>;
                 })}</div> : <div className="empty">Inga handlingar har publicerats i källans metadata ännu.</div>}
                 <p className="source-caption">Dokumentfiler laddas inte ner eller lagras av Kyltornet. Länken öppnar kommunens officiella väg för att begära ut handlingen.</p>
               </section>
+
+              <RecordManager recordId={row.record.id} initialCategories={categoryRows.map(({ id, name, isSystem }) => ({ id, name, isSystem }))} initialSelected={assignments.map(({ categoryId }) => categoryId)} initialArchived={Boolean(row.record.archivedAt)} initialOperationalStatus={location?.operationalStatus ?? null} />
 
               <section className="panel source-panel">
                 <div className="panel-heading"><div><h2>Versionshistorik</h2><p className="panel-note">Innehållsändringar som bevakningen har upptäckt.</p></div></div>

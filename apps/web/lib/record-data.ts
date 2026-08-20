@@ -1,0 +1,57 @@
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordLocations, records } from "@kyltornet/db";
+import { caseStatusRank } from "./display";
+
+export type RecordListItem = {
+  id: string;
+  municipalityId: string;
+  municipalityName: string;
+  diaryNumber: string | null;
+  title: string;
+  status: string | null;
+  registeredDate: string | null;
+  classificationCode: string | null;
+  confidence: string;
+  documentCount: number;
+  categoryIds: string[];
+  operationalStatus: string | null;
+};
+
+export type CategoryItem = { id: string; name: string; isSystem: boolean };
+
+export async function loadRecordList(options: { municipalityId?: string; archived?: boolean } = {}) {
+  const db = await ensureDatabaseReady();
+  const archiveCondition = options.archived ? isNotNull(records.archivedAt) : isNull(records.archivedAt);
+  const where = options.municipalityId ? and(archiveCondition, eq(records.municipalityId, options.municipalityId)) : archiveCondition;
+  const rows = await db.select({ record: records, municipality: municipalities, location: recordLocations })
+    .from(records)
+    .innerJoin(municipalities, eq(records.municipalityId, municipalities.id))
+    .leftJoin(recordLocations, eq(recordLocations.recordId, records.id))
+    .where(where);
+  const ids = rows.map(({ record }) => record.id);
+  const [categoryRows, assignments, documents] = await Promise.all([
+    db.select().from(categories).orderBy(asc(categories.name)),
+    ids.length ? db.select().from(recordCategories).where(inArray(recordCategories.recordId, ids)) : [],
+    ids.length ? db.select({ recordId: recordDocuments.recordId }).from(recordDocuments).where(inArray(recordDocuments.recordId, ids)) : []
+  ]);
+  const categoryMap = new Map<string, string[]>();
+  for (const assignment of assignments) categoryMap.set(assignment.recordId, [...(categoryMap.get(assignment.recordId) ?? []), assignment.categoryId]);
+  const documentMap = new Map<string, number>();
+  for (const document of documents) documentMap.set(document.recordId, (documentMap.get(document.recordId) ?? 0) + 1);
+  const result: RecordListItem[] = rows.map(({ record, municipality, location }) => ({
+    id: record.id,
+    municipalityId: record.municipalityId,
+    municipalityName: municipality.name,
+    diaryNumber: record.diaryNumber,
+    title: record.title,
+    status: record.status,
+    registeredDate: record.registeredDate,
+    classificationCode: record.classificationCode,
+    confidence: record.confidence,
+    documentCount: documentMap.get(record.id) ?? 0,
+    categoryIds: categoryMap.get(record.id) ?? [],
+    operationalStatus: location?.operationalStatus ?? null
+  }));
+  result.sort((left, right) => caseStatusRank(left.status) - caseStatusRank(right.status) || (right.registeredDate ?? "").localeCompare(left.registeredDate ?? ""));
+  return { rows: result, categories: categoryRows.map(({ id, name, isSystem }) => ({ id, name, isSystem })) };
+}

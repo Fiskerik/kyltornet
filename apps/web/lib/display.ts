@@ -11,6 +11,41 @@ export function confidenceLabel(value: string) {
   return "Ej relevant";
 }
 
+export type CaseStatusKind = "ongoing" | "closed" | "unknown";
+
+export function caseStatusKind(value: string | null | undefined): CaseStatusKind {
+  const normalized = value?.toLocaleLowerCase("sv-SE") ?? "";
+  if (/avslut|stäng|slutför|closed/.test(normalized)) return "closed";
+  if (/pågå|beredning|öppen|handlägg|inledd|open/.test(normalized)) return "ongoing";
+  return "unknown";
+}
+
+export function caseStatusRank(value: string | null | undefined) {
+  const kind = caseStatusKind(value);
+  return kind === "ongoing" ? 0 : kind === "unknown" ? 1 : 2;
+}
+
+export function caseStatusLabel(value: string | null | undefined) {
+  return value?.trim() || "Status okänd";
+}
+
+const registratorEmails: Record<string, string> = {
+  stockholm: "miljoforvaltningen@stockholm.se",
+  huddinge: "mbf@huddinge.se",
+  solna: "miljohalsoskyddsnamnden@solna.se",
+  varmdo: "varmdo.kommun@varmdo.se"
+};
+
+export function buildRequestEmail(input: { municipalityId: string; diaryNumber: string | null; title: string; documentLabel?: string | null }) {
+  const email = registratorEmails[input.municipalityId];
+  if (!email) return null;
+  const reference = input.diaryNumber ?? "diarienummer saknas";
+  const subject = `Begäran om allmän handling – ${reference}`;
+  const documentLine = input.documentLabel ? `\nJag önskar ta del av handlingen: ${input.documentLabel}.` : "\nJag önskar ta del av handlingarna i ärendet.";
+  const body = `Hej,\n\nJag begär att få ta del av allmänna handlingar i följande ärende:\nDiarienummer: ${reference}\nÄrende: ${input.title}${documentLine}\n\nSkicka gärna handlingarna digitalt. Meddela mig innan ni tar ut eventuell avgift.\n\nVänliga hälsningar`;
+  return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export function safeExternalUrl(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return null;
   try {

@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   date,
+  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -124,12 +125,48 @@ export const records = pgTable(
     confidence: text("confidence").notNull(),
     contentHash: text("content_hash").notNull(),
     rawMetadata: jsonb("raw_metadata").$type<Record<string, unknown>>().notNull().default({}),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
   },
   (table) => ({ externalUnique: uniqueIndex("records_source_external_unique").on(table.sourceId, table.externalId) })
 );
+
+export const categories = pgTable("categories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  isSystem: boolean("is_system").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const recordCategories = pgTable(
+  "record_categories",
+  {
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => records.id, { onDelete: "cascade" }),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "cascade" })
+  },
+  (table) => ({ itemPk: primaryKey({ columns: [table.recordId, table.categoryId] }) })
+);
+
+export const recordLocations = pgTable("record_locations", {
+  recordId: uuid("record_id")
+    .primaryKey()
+    .references(() => records.id, { onDelete: "cascade" }),
+  address: text("address"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  geocodeStatus: text("geocode_status").notNull().default("pending"),
+  geocodeProvider: text("geocode_provider"),
+  operationalStatus: text("operational_status"),
+  geocodedAt: timestamp("geocoded_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
 
 export const recordVersions = pgTable("record_versions", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -206,7 +243,22 @@ export const recordRelations = relations(records, ({ one, many }) => ({
   source: one(sources, { fields: [records.sourceId], references: [sources.id] }),
   municipality: one(municipalities, { fields: [records.municipalityId], references: [municipalities.id] }),
   versions: many(recordVersions),
-  documents: many(recordDocuments)
+  documents: many(recordDocuments),
+  categories: many(recordCategories),
+  location: one(recordLocations)
+}));
+
+export const recordLocationRelations = relations(recordLocations, ({ one }) => ({
+  record: one(records, { fields: [recordLocations.recordId], references: [records.id] })
+}));
+
+export const categoryRelations = relations(categories, ({ many }) => ({
+  records: many(recordCategories)
+}));
+
+export const recordCategoryRelations = relations(recordCategories, ({ one }) => ({
+  record: one(records, { fields: [recordCategories.recordId], references: [records.id] }),
+  category: one(categories, { fields: [recordCategories.categoryId], references: [categories.id] })
 }));
 
 export const recordDocumentRelations = relations(recordDocuments, ({ one }) => ({

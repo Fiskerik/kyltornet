@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export function AdminShell({ children, backHref, backLabel }: { children: ReactNode; backHref?: string; backLabel?: string }) {
+type MainTab = "selection" | "results" | "archive" | "map";
+
+export function AdminShell({ children, backHref, backLabel, activeTab }: { children: ReactNode; backHref?: string; backLabel?: string; activeTab?: MainTab }) {
   return (
     <main className="shell">
       <header className="topbar">
@@ -14,6 +16,12 @@ export function AdminShell({ children, backHref, backLabel }: { children: ReactN
           <form action="/api/logout" method="post"><button className="button button-secondary button-small" type="submit">Logga ut</button></form>
         </div>
       </header>
+      <nav className="main-nav" aria-label="Huvudmeny">
+        <Link className={activeTab === "selection" ? "active" : ""} href="/">Urval</Link>
+        <Link className={activeTab === "results" ? "active" : ""} href="/results">Resultat</Link>
+        <Link className={activeTab === "archive" ? "active" : ""} href="/archive">Arkiv</Link>
+        <Link className={activeTab === "map" ? "active" : ""} href="/map">Karta</Link>
+      </nav>
       <div className="content detail-content">{children}</div>
     </main>
   );

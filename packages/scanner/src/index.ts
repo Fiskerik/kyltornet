@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
-import { formatDate, subtractDays, type NormalizedRecord, type RunMode } from "@kyltornet/core";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { formatDate, inferCategoryIds, STOCKHOLM_COUNTY_MUNICIPALITIES, subtractDays, type NormalizedRecord, type RunMode } from "@kyltornet/core";
 import {
   appSettings,
   ensureDatabaseReady,
   notificationBatches,
   notificationItems,
+  recordCategories,
   recordDocuments,
+  recordLocations,
   records,
   recordVersions,
   runRequests,
@@ -16,11 +18,12 @@ import {
   sources,
   watches
 } from "@kyltornet/db";
-import { collectStockholmRecords } from "@kyltornet/sources";
+import { collectHuddingeRecords, collectSodertaljeRecords, collectSolnaRecords, collectStockholmRecords, collectVarmdoRecords } from "@kyltornet/sources";
 import { Resend } from "resend";
 import { contentHash } from "./hash";
 import { shouldNotifyRecord } from "./notification";
 import { databaseDate } from "./persistence";
+import { extractAddress, geocodeRecord } from "./geocode";
 
 export type ScannerResult = {
   batchKey: string;
@@ -47,7 +50,25 @@ async function collect(source: typeof sources.$inferSelect, input: { from: strin
       input
     );
   }
+  if (source.id === "manual-huddinge") return collectHuddingeRecords(source.baseUrl ?? "https://externtdiarium.huddinge.se", input);
+  if (source.id === "manual-solna") return collectSolnaRecords(source.baseUrl ?? "https://lexapi.solna.se/Lex2PublishWasm", input);
+  if (source.id === "manual-varmdo") return collectVarmdoRecords(source.baseUrl ?? "https://varmdo.pj.360online.com", input);
+  if (source.id === "manual-sodertalje") return collectSodertaljeRecords(source.baseUrl ?? "https://diariet.sodertalje.se", input);
   throw new Error(`Ingen adapter är implementerad för källan ${source.id}`);
+}
+
+async function backfillMissingLocations(
+  db: Awaited<ReturnType<typeof ensureDatabaseReady>>,
+  sourceId: string
+) {
+  const missing = await db.select({ record: records }).from(records)
+    .leftJoin(recordLocations, eq(recordLocations.recordId, records.id))
+    .where(and(eq(records.sourceId, sourceId), isNull(recordLocations.recordId)));
+  for (const { record } of missing) {
+    const municipalityName = STOCKHOLM_COUNTY_MUNICIPALITIES.find((item) => item.id === record.municipalityId)?.name ?? record.municipalityId;
+    const location = await geocodeRecord({ title: record.title, rawMetadata: record.rawMetadata }, municipalityName);
+    await db.insert(recordLocations).values({ recordId: record.id, ...location, geocodedAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+  }
 }
 
 function escapeHtml(value: string) {
@@ -97,7 +118,7 @@ async function sendNotification(
       const title = detailsUrl
         ? `<a href="${escapeHtml(detailsUrl)}"><strong>${escapeHtml(record.title)}</strong></a>`
         : `<strong>${escapeHtml(record.title)}</strong>`;
-      const municipality = record.municipalityId === "stockholm" ? "Stockholms stad" : record.municipalityId;
+      const municipality = STOCKHOLM_COUNTY_MUNICIPALITIES.find((item) => item.id === record.municipalityId)?.name ?? record.municipalityId;
       return `<li>${title}<br/>${escapeHtml(municipality)} · ${escapeHtml(record.diaryNumber ?? "Diarienummer saknas")} · ${escapeHtml(record.registeredDate ?? "Datum saknas")}</li>`;
     }).join("");
     const result = await new Resend(apiKey).emails.send({
@@ -281,6 +302,8 @@ export async function runScanner(): Promise<ScannerResult> {
           record: normalized
         })) found.push(stored);
         if (stored) {
+          const categoryIds = inferCategoryIds(normalized.title);
+          await db.insert(recordCategories).values(categoryIds.map((categoryId) => ({ recordId: stored!.id, categoryId }))).onConflictDoNothing();
           for (const document of normalized.documents ?? []) {
             await db.insert(recordDocuments).values({
               recordId: stored.id,
@@ -303,10 +326,27 @@ export async function runScanner(): Promise<ScannerResult> {
               }
             });
           }
+          const existingLocation = (await db.select().from(recordLocations).where(eq(recordLocations.recordId, stored.id)).limit(1))[0];
+          const extractedAddress = extractAddress(normalized);
+          const addressChanged = Boolean(extractedAddress && extractedAddress !== existingLocation?.address);
+          if (!existingLocation || addressChanged || existingLocation.geocodeStatus === "pending") {
+            const municipalityName = STOCKHOLM_COUNTY_MUNICIPALITIES.find((item) => item.id === normalized.municipalityId)?.name ?? normalized.municipalityId;
+            const location = await geocodeRecord(normalized, municipalityName);
+            await db.insert(recordLocations).values({
+              recordId: stored.id,
+              ...location,
+              geocodedAt: new Date(),
+              updatedAt: new Date()
+            }).onConflictDoUpdate({
+              target: recordLocations.recordId,
+              set: { ...location, geocodedAt: new Date(), updatedAt: new Date() }
+            });
+          }
         }
       }
       discoveredRecords += staged.length;
       newRecords.push(...found);
+      await backfillMissingLocations(db, candidate.source.id);
       await db.update(scanRuns).set({
         status: "succeeded",
         discoveredCount: staged.length,
