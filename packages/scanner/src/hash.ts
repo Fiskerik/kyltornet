@@ -9,7 +9,10 @@ export function contentHash(record: NormalizedRecord): string {
     status: record.status,
     registeredDate: record.registeredDate,
     classificationCode: record.classificationCode,
-    confidence: record.confidence
+    confidence: record.confidence,
+    documents: [...(record.documents ?? [])]
+      .sort((left, right) => left.externalId.localeCompare(right.externalId))
+      .map(({ externalId, type, subtitle, status, statusDate }) => ({ externalId, type, subtitle, status, statusDate }))
   });
   return createHash("sha256").update(stable).digest("hex");
 }

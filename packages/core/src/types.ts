@@ -5,6 +5,15 @@ export type AdapterKind = "http-json" | "html" | "playwright" | "unsupported";
 export type Confidence = "high" | "review" | "irrelevant";
 export type RunMode = "baseline" | "scheduled" | "manual";
 
+export type NormalizedDocument = {
+  externalId: string;
+  type: string | null;
+  subtitle: string | null;
+  status: string | null;
+  statusDate: string | null;
+  requestUrl: string;
+};
+
 export type NormalizedRecord = {
   externalId: string;
   municipalityId: string;
@@ -16,6 +25,7 @@ export type NormalizedRecord = {
   sourceUrl: string;
   confidence: Confidence;
   rawMetadata: Record<string, unknown>;
+  documents: NormalizedDocument[];
 };
 
 export type AdapterInput = {

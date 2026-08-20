@@ -64,6 +64,14 @@ export const runRequests = pgTable("run_requests", {
   status: text("status").notNull().default("pending")
 });
 
+export const scannerLeases = pgTable("scanner_leases", {
+  sourceId: text("source_id")
+    .primaryKey()
+    .references(() => sources.id, { onDelete: "cascade" }),
+  ownerId: uuid("owner_id").notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull()
+});
+
 export const scanRuns = pgTable("scan_runs", {
   id: uuid("id").defaultRandom().primaryKey(),
   batchKey: text("batch_key").notNull(),
@@ -133,6 +141,27 @@ export const recordVersions = pgTable("record_versions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+export const recordDocuments = pgTable(
+  "record_documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => records.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    type: text("type"),
+    subtitle: text("subtitle"),
+    status: text("status"),
+    statusDate: date("status_date"),
+    requestUrl: text("request_url").notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => ({
+    recordExternalUnique: uniqueIndex("record_documents_record_external_unique").on(table.recordId, table.externalId)
+  })
+);
+
 export const notificationBatches = pgTable(
   "notification_batches",
   {
@@ -176,7 +205,12 @@ export const watchRelations = relations(watches, ({ one }) => ({
 export const recordRelations = relations(records, ({ one, many }) => ({
   source: one(sources, { fields: [records.sourceId], references: [sources.id] }),
   municipality: one(municipalities, { fields: [records.municipalityId], references: [municipalities.id] }),
-  versions: many(recordVersions)
+  versions: many(recordVersions),
+  documents: many(recordDocuments)
+}));
+
+export const recordDocumentRelations = relations(recordDocuments, ({ one }) => ({
+  record: one(records, { fields: [recordDocuments.recordId], references: [records.id] })
 }));
 
 export const notificationRelations = relations(notificationBatches, ({ many }) => ({

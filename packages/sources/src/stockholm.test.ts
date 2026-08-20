@@ -7,9 +7,12 @@ describe("collectStockholmRecords", () => {
       const url = String(input);
       if (url.endsWith("/app")) {
         return new Response(
-          `<div data-anti-forgery-token='token' data-url-send-search-request='/Proxy/SearchDiary'></div>`,
+          `<div data-anti-forgery-token='token' data-url-send-search-request='/Proxy/SearchDiary' data-url-get-errand-acts-request='/Proxy/GetErrandActs'></div>`,
           { headers: { "set-cookie": "SMIDENTITY=session; Path=/" } }
         );
+      }
+      if (url.endsWith("/Proxy/GetErrandActs")) {
+        return Response.json([{ id: 1, type: "Anmälan hälsoskyddsverksamhet", status: "Inkommen", date: "2026-06-10" }]);
       }
       const body = String((init?.body as FormData).get("ErrandTitle"));
       return Response.json(
@@ -35,6 +38,7 @@ describe("collectStockholmRecords", () => {
     );
     expect(records).toHaveLength(1);
     expect(records[0]?.externalId).toBe("id-1");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(records[0]?.documents[0]?.type).toBe("Anmälan hälsoskyddsverksamhet");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });

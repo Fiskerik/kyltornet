@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasSession } from "../../../lib/auth";
-import { createDb, appSettings, municipalities, sources, watches } from "@kyltornet/db";
-import { eq } from "drizzle-orm";
+import { appSettings, ensureDatabaseReady, municipalities, scanRuns, sources, watches } from "@kyltornet/db";
+import { desc, eq } from "drizzle-orm";
 import { INTERVAL_OPTIONS } from "@kyltornet/core";
 
 export const runtime = "nodejs";
@@ -13,13 +13,15 @@ export async function PUT(request: Request) {
   if (!body.alertEmail || !/^\S+@\S+\.\S+$/.test(body.alertEmail)) return NextResponse.json({ error: "Ogiltig e-postadress" }, { status: 400 });
   if (!INTERVAL_OPTIONS.includes(body.defaultIntervalDays as (typeof INTERVAL_OPTIONS)[number])) return NextResponse.json({ error: "Ogiltigt intervall" }, { status: 400 });
   try {
-    const db = createDb();
+    const db = await ensureDatabaseReady();
     await db.update(appSettings).set({ alertEmail: body.alertEmail, defaultIntervalDays: body.defaultIntervalDays, updatedAt: new Date() }).where(eq(appSettings.id, 1));
     for (const watch of body.watches ?? []) {
       if (!INTERVAL_OPTIONS.includes(watch.intervalDays as (typeof INTERVAL_OPTIONS)[number])) continue;
-      await db.update(watches).set({ enabled: watch.enabled, intervalDays: watch.intervalDays, updatedAt: new Date() }).where(eq(watches.id, watch.id));
-      const source = (await db.select({ sourceId: watches.sourceId }).from(watches).where(eq(watches.id, watch.id)))[0];
-      if (source) await db.update(sources).set({ enabled: watch.enabled }).where(eq(sources.id, source.sourceId));
+      const relation = (await db.select({ sourceId: watches.sourceId, kind: sources.kind }).from(watches).innerJoin(sources, eq(sources.id, watches.sourceId)).where(eq(watches.id, watch.id)))[0];
+      if (!relation) continue;
+      const enabled = relation.kind !== "unsupported" && watch.enabled;
+      await db.update(watches).set({ enabled, intervalDays: watch.intervalDays, updatedAt: new Date() }).where(eq(watches.id, watch.id));
+      await db.update(sources).set({ enabled }).where(eq(sources.id, relation.sourceId));
     }
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -31,12 +33,13 @@ export async function GET() {
   const { cookies } = await import("next/headers");
   if (!(await hasSession(await cookies()))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const db = createDb();
-    const [settings, municipalityRows] = await Promise.all([
+    const db = await ensureDatabaseReady();
+    const [settings, municipalityRows, latestRuns] = await Promise.all([
       db.select().from(appSettings).where(eq(appSettings.id, 1)),
-      db.select({ municipality: municipalities, source: sources, watch: watches }).from(municipalities).leftJoin(sources, eq(sources.municipalityId, municipalities.id)).leftJoin(watches, eq(watches.sourceId, sources.id))
+      db.select({ municipality: municipalities, source: sources, watch: watches }).from(municipalities).leftJoin(sources, eq(sources.municipalityId, municipalities.id)).leftJoin(watches, eq(watches.sourceId, sources.id)),
+      db.select().from(scanRuns).orderBy(desc(scanRuns.startedAt)).limit(1)
     ]);
-    return NextResponse.json({ settings: settings[0] ?? null, municipalities: municipalityRows });
+    return NextResponse.json({ settings: settings[0] ?? null, municipalities: municipalityRows, latestRun: latestRuns[0] ?? null });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Databasen är inte konfigurerad" }, { status: 503 });
   }

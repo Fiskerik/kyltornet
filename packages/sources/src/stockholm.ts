@@ -1,4 +1,4 @@
-import { classifyTitle, splitByCalendarYear, type NormalizedRecord, STOCKHOLM_MUNICIPALITY_ID } from "@kyltornet/core";
+import { classifyTitle, splitByCalendarYear, type NormalizedDocument, type NormalizedRecord, STOCKHOLM_MUNICIPALITY_ID } from "@kyltornet/core";
 
 type FetchLike = typeof fetch;
 
@@ -13,6 +13,38 @@ type StockholmRow = {
   ErrandStartDate?: string;
 };
 
+type StockholmAct = {
+  id?: number | string;
+  type?: string | null;
+  subtitle?: string | null;
+  status?: string | null;
+  date?: string | null;
+};
+
+type HeadersWithSetCookie = Headers & { getSetCookie?: () => string[] };
+
+const retryableStatus = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+async function fetchWithRetry(fetchFn: FetchLike, url: string, init: RequestInit, attempts = 3): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetchFn(url, { ...init, signal: AbortSignal.timeout(120_000) });
+      if (!retryableStatus.has(response.status) || attempt === attempts - 1) return response;
+      const retryAfterSeconds = Number(response.headers.get("retry-after"));
+      const delayMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? Math.min(retryAfterSeconds * 1_000, 5_000)
+        : 250 * 2 ** attempt;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts - 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Stockholm webbdiarium kunde inte nås");
+}
+
 function absoluteUrl(baseUrl: string, value: string): string {
   return new URL(value, `${baseUrl.replace(/\/$/, "/")}`).toString();
 }
@@ -25,6 +57,29 @@ function readAttribute(html: string, name: string): string | null {
 
 function decodeHtml(value: string): string {
   return value.replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&");
+}
+
+function cookieHeader(headers: Headers): string {
+  const headerBag = headers as HeadersWithSetCookie;
+  const values = headerBag.getSetCookie?.() ?? (() => {
+    const combined = headers.get("set-cookie");
+    return combined ? combined.split(/,(?=\s*[^;,\s]+=)/) : [];
+  })();
+  return values.map((value) => value.split(";", 1)[0]?.trim()).filter(Boolean).join("; ");
+}
+
+async function mapWithConcurrency<T, R>(values: T[], concurrency: number, mapper: (value: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(values.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < values.length) {
+      const index = cursor++;
+      const value = values[index];
+      if (value !== undefined) results[index] = await mapper(value);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
+  return results;
 }
 
 async function postSearch(
@@ -47,11 +102,11 @@ async function postSearch(
     form.append("FromDate", from);
     form.append("ToDate", to);
     form.append("StartFromRow", String(start));
-    const response = await fetchFn(endpoint, {
+    const response = await fetchWithRetry(fetchFn, endpoint, {
       method: "POST",
       headers: { Cookie: cookie, Accept: "application/json" },
       body: form,
-      signal: AbortSignal.timeout(120_000)
+      cache: "no-store"
     });
     if (!response.ok) throw new Error(`Stockholm SearchDiary svarade ${response.status}`);
     const page = (await response.json()) as StockholmRow[];
@@ -61,21 +116,53 @@ async function postSearch(
   return rows;
 }
 
+async function postActs(
+  fetchFn: FetchLike,
+  endpoint: string,
+  token: string,
+  externalId: string,
+  cookie: string,
+  requestUrl: string
+): Promise<NormalizedDocument[]> {
+  const form = new FormData();
+  form.append("__RequestVerificationToken", token);
+  form.append("id", externalId);
+  const response = await fetchWithRetry(fetchFn, endpoint, {
+    method: "POST",
+    headers: { Cookie: cookie, Accept: "application/json" },
+    body: form,
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error(`Stockholm GetErrandActs svarade ${response.status}`);
+  const acts = (await response.json()) as StockholmAct[] | null;
+  return (acts ?? []).flatMap((act) => act.id === undefined || act.id === null ? [] : [{
+    externalId: String(act.id),
+    type: act.type?.trim() || null,
+    subtitle: act.subtitle?.trim() || null,
+    status: act.status?.trim() || null,
+    statusDate: act.date?.trim() || null,
+    requestUrl
+  }]);
+}
+
 export async function collectStockholmRecords(
   baseUrl: string,
   input: { from: string; to: string; runId: string },
   fetchFn: FetchLike = fetch
 ): Promise<NormalizedRecord[]> {
   const appUrl = `${baseUrl.replace(/\/$/, "")}/app`;
-  const page = await fetchFn(appUrl, { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(120_000) });
+  const page = await fetchWithRetry(fetchFn, appUrl, { headers: { Accept: "text/html" }, cache: "no-store" });
   if (!page.ok) throw new Error(`Stockholm webbdiarium svarade ${page.status}`);
   const html = await page.text();
   const token = readAttribute(html, "data-anti-forgery-token");
   const endpointAttr = readAttribute(html, "data-url-send-search-request");
-  const cookie = page.headers.get("set-cookie")?.split(",").map((part) => part.split(";")[0]).join("; ") ?? "";
-  if (!token || !endpointAttr) throw new Error("Stockholm webbdiarium saknar token eller sök-endpoint");
+  const actsEndpointAttr = readAttribute(html, "data-url-get-errand-acts-request");
+  const cookie = cookieHeader(page.headers);
+  if (!token || !endpointAttr || !actsEndpointAttr || !cookie) throw new Error("Stockholm webbdiarium saknar token, sessionscookie eller endpoint");
 
   const endpoint = absoluteUrl(baseUrl, decodeHtml(endpointAttr));
+  const actsEndpoint = absoluteUrl(baseUrl, decodeHtml(actsEndpointAttr));
+  const requestUrl = `${baseUrl.replace(/\/$/, "")}/kontakta-oss`;
   const windows = splitByCalendarYear(input.from, input.to);
   const terms = ["kyltorn", "kyl-torn", "kyl torn"];
   const allRows: StockholmRow[] = [];
@@ -103,10 +190,15 @@ export async function collectStockholmRecords(
         registerPlanLabel: row.RegisterPlanLabel ?? null,
         registerPlanDesignation: row.RegisterPlanDesignation ?? null,
         runId: input.runId
-      }
+      },
+      documents: []
     });
   }
-  return [...records.values()].filter((record) => record.confidence !== "irrelevant");
+  const normalized = [...records.values()].filter((record) => record.confidence !== "irrelevant");
+  const documents = await mapWithConcurrency(normalized, 3, (record) =>
+    postActs(fetchFn, actsEndpoint, token, record.externalId, cookie, requestUrl)
+  );
+  return normalized.map((record, index) => ({ ...record, documents: documents[index] ?? [] }));
 }
 
 export const stockholmAdapter = {

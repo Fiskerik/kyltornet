@@ -11,7 +11,9 @@ const normalize = (value: string) =>
 
 export function classifyTitle(title: string, classificationCode?: string | null): Confidence {
   const value = normalize(title);
-  if (/kyl\s*torn/.test(value)) return "high";
+  const mentionsCoolingTower = /kyl\s*torn/.test(value);
+  if (mentionsCoolingTower && /anmalan/.test(value)) return "high";
+  if (mentionsCoolingTower) return "review";
   if (classificationCode === "6.8.2" && /anmalan/.test(value)) return "review";
   if (/legionella/.test(value)) return "review";
   return "irrelevant";

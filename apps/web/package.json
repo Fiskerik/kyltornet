@@ -13,6 +13,7 @@
   "dependencies": {
     "@kyltornet/core": "workspace:*",
     "@kyltornet/db": "workspace:*",
+    "@kyltornet/scanner": "workspace:*",
     "bcryptjs": "^3.0.2",
     "drizzle-orm": "^0.44.5",
     "jose": "^6.1.0",

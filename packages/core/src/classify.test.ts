@@ -10,5 +10,7 @@ describe("classifyTitle", () => {
   it("keeps broad health cases for review", () => {
     expect(classifyTitle("Anmälan av hälsoskyddsverksamhet", "6.8.2")).toBe("review");
     expect(classifyTitle("Legionella i verksamhet")).toBe("review");
+    expect(classifyTitle("Miljösanktionsavgift - Kyltorn")).toBe("review");
+    expect(classifyTitle("Remiss om legionella i kyltorn")).toBe("review");
   });
 });
