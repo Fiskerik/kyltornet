@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { formatDate, inferCategoryIds, MONITORED_MUNICIPALITIES, subtractDays, type NormalizedRecord, type RunMode } from "@kyltornet/core";
+import { formatDate, inferCategoryIds, MONITORED_MUNICIPALITIES, subtractDays, type NormalizedRecord, type RunMode, type SearchKeywordInput } from "@kyltornet/core";
 import {
   appSettings,
   ensureDatabaseReady,
@@ -8,6 +8,7 @@ import {
   notificationItems,
   recordCategories,
   recordDocuments,
+  recordKeywords,
   recordLocations,
   records,
   recordVersions,
@@ -15,6 +16,7 @@ import {
   scanItems,
   scanRuns,
   scannerLeases,
+  searchKeywords,
   sources,
   watches
 } from "@kyltornet/db";
@@ -52,7 +54,7 @@ function windowFor(watch: typeof watches.$inferSelect, baselineStart: string, ma
   return { from, to, mode, isBaseline };
 }
 
-async function collect(source: typeof sources.$inferSelect, input: { from: string; to: string; runId: string }): Promise<NormalizedRecord[]> {
+async function collect(source: typeof sources.$inferSelect, input: { from: string; to: string; runId: string; keywords: SearchKeywordInput[] }): Promise<NormalizedRecord[]> {
   if (source.id === "stockholm-webbdiarium") {
     return collectStockholmRecords(
       source.baseUrl ?? "https://etjanster.stockholm.se/MiljoforvaltningensDiarium",
@@ -147,8 +149,8 @@ async function sendNotification(
     const result = await new Resend(apiKey).emails.send({
       from,
       to: [recipient],
-      subject: `Nya kyltornsanmälningar (${newRecords.length})`,
-      html: `<p>En körning hittade nya tydliga kyltornsanmälningar.</p><ul>${lines}</ul>`
+      subject: `Nya diarieträffar (${newRecords.length})`,
+      html: `<p>En körning hittade nya träffar på dina konfigurerade sökord.</p><ul>${lines}</ul>`
     }, { idempotencyKey });
     if (result.error) throw new Error(result.error.message);
     await db.update(notificationBatches).set({ status: "sent", providerId: result.data?.id ?? null, errorMessage: null, sentAt: new Date() }).where(eq(notificationBatches.id, batch.id));
@@ -210,6 +212,14 @@ export async function runScanner(): Promise<ScannerResult> {
     alertEmail: null,
     defaultIntervalDays: 7
   };
+  const activeKeywordRows = await db.select().from(searchKeywords).where(eq(searchKeywords.enabled, true));
+  const keywordInputs: SearchKeywordInput[] = activeKeywordRows.map(({ id, keyword, normalizedKeyword }) => ({
+    id,
+    keyword,
+    queries: normalizedKeyword === "kyltorn" ? ["kyltorn", "kyl-torn", "kyl torn"] : [keyword]
+  }));
+  if (!keywordInputs.length) throw new Error("Minst ett aktivt sökord krävs för att köra bevakningen");
+  const customKeywordIds = new Set(activeKeywordRows.filter(({ normalizedKeyword }) => normalizedKeyword !== "kyltorn").map(({ id }) => id));
   const claimedRequests = await claimPendingRequests(db);
   const manual = claimedRequests.length > 0;
   const runAllRequested = claimedRequests.some((request) => request.sourceId === null);
@@ -250,7 +260,7 @@ export async function runScanner(): Promise<ScannerResult> {
       if (!run) continue;
       scanRunId = run.id;
       scannedSources += 1;
-      const discovered = await collect(candidate.source, { from: window.from, to: window.to, runId: run.id });
+      const discovered = await collect(candidate.source, { from: window.from, to: window.to, runId: run.id, keywords: keywordInputs });
       if (discovered.length) {
         await db.insert(scanItems).values(discovered.map((normalized) => ({
           runId: run.id,
@@ -322,9 +332,16 @@ export async function runScanner(): Promise<ScannerResult> {
           mode: window.mode,
           isNewRecord,
           contentChanged,
-          record: normalized
+          record: normalized,
+          hasConfiguredKeywordMatch: (normalized.matchedKeywordIds ?? []).some((keywordId) => customKeywordIds.has(keywordId))
         })) found.push(stored);
         if (stored) {
+          const matchedKeywordIds = [...new Set(normalized.matchedKeywordIds ?? [])];
+          if (matchedKeywordIds.length) {
+            const validIds = new Set(activeKeywordRows.map(({ id }) => id));
+            const assignments = matchedKeywordIds.filter((keywordId) => validIds.has(keywordId)).map((keywordId) => ({ recordId: stored!.id, keywordId }));
+            if (assignments.length) await db.insert(recordKeywords).values(assignments).onConflictDoNothing();
+          }
           const categoryIds = inferCategoryIds(normalized.title);
           if (normalized.documents?.length && !categoryIds.includes("handling")) categoryIds.push("handling");
           await db.insert(recordCategories).values(categoryIds.map((categoryId) => ({ recordId: stored!.id, categoryId }))).onConflictDoNothing();

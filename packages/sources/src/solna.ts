@@ -1,9 +1,8 @@
-import { classifyTitle, type NormalizedDocument, type NormalizedRecord } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, type NormalizedDocument, type NormalizedRecord, type SearchKeywordInput } from "@kyltornet/core";
 
 type FetchLike = typeof fetch;
 type JsonObject = Record<string, unknown>;
 const TENANT_ID = "A66ABCBA-233E-4461-B99F-A5DD09852CB1";
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"];
 
 function valueText(value: unknown): string | null {
   if (typeof value === "string") return value.trim() || null;
@@ -36,7 +35,7 @@ async function jsonRequest(fetchFn: FetchLike, url: string, init?: RequestInit) 
   return response.json() as Promise<unknown>;
 }
 
-function documentRecord(item: JsonObject, detail: JsonObject, sourceUrl: string, runId: string): NormalizedRecord | null {
+function documentRecord(item: JsonObject, detail: JsonObject, sourceUrl: string, runId: string, matchedKeywordIds: string[]): NormalizedRecord | null {
   const uniqueId = valueText(item.uniqueId);
   const title = valueText(item.description) ?? valueText(detail.description);
   if (!uniqueId || !title) return null;
@@ -53,13 +52,14 @@ function documentRecord(item: JsonObject, detail: JsonObject, sourceUrl: string,
     registeredDate: valueText(detail.date) ?? valueText((item.finalizedSign as JsonObject | undefined)?.date),
     classificationCode: valueText((detail.diary as JsonObject | undefined)?.name) ?? "MHN",
     sourceUrl,
-    confidence: classifyTitle(title),
+    confidence: confidenceForKeywordMatch(title, null, matchedKeywordIds),
     rawMetadata: { solnaUniqueId: uniqueId, documentType, owners: owners.map((owner) => ({ type: valueText(owner.type), name: valueText(owner.name) })), registratorEmail: valueText(item.emailDiary) ?? "miljohalsoskyddsnamnden@solna.se", runId },
-    documents: [document]
+    documents: [document],
+    matchedKeywordIds
   };
 }
 
-function caseRecord(item: JsonObject, detail: JsonObject, sourceUrl: string, runId: string): NormalizedRecord | null {
+function caseRecord(item: JsonObject, detail: JsonObject, sourceUrl: string, runId: string, matchedKeywordIds: string[]): NormalizedRecord | null {
   const uniqueId = valueText(item.uniqueId);
   const title = valueText(detail.diaryDescription) ?? valueText(detail.description) ?? valueText(item.title) ?? valueText(item.description);
   if (!uniqueId || !title) return null;
@@ -78,13 +78,26 @@ function caseRecord(item: JsonObject, detail: JsonObject, sourceUrl: string, run
     registeredDate: valueText(detail.createdDate) ?? valueText((item.modifiedSign as JsonObject | undefined)?.date),
     classificationCode: valueText((detail.diary as JsonObject | undefined)?.name) ?? "MHN",
     sourceUrl,
-    confidence: classifyTitle(title),
+    confidence: confidenceForKeywordMatch(title, null, matchedKeywordIds),
     rawMetadata: { solnaUniqueId: uniqueId, ownStatus: valueText(detail.ownStatus), registratorEmail: "miljohalsoskyddsnamnden@solna.se", runId },
-    documents
+    documents,
+    matchedKeywordIds
   };
 }
 
-export async function collectSolnaRecords(baseUrl: string, input: { from: string; to: string; runId: string }, fetchFn: FetchLike = fetch): Promise<NormalizedRecord[]> {
+function mergeRecord(records: Map<string, NormalizedRecord>, record: NormalizedRecord): void {
+  const existing = records.get(record.externalId);
+  if (!existing) {
+    records.set(record.externalId, record);
+    return;
+  }
+  existing.matchedKeywordIds = [...new Set([...(existing.matchedKeywordIds ?? []), ...(record.matchedKeywordIds ?? [])])];
+  for (const document of record.documents) {
+    if (!existing.documents.some((candidate) => candidate.externalId === document.externalId)) existing.documents.push(document);
+  }
+}
+
+export async function collectSolnaRecords(baseUrl: string, input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }, fetchFn: FetchLike = fetch): Promise<NormalizedRecord[]> {
   const publishBase = `${baseUrl.replace(/\/$/, "")}/publish/`;
   const subjectAreas = await jsonRequest(fetchFn, `${publishBase}getsubjectareas/${TENANT_ID}`) as JsonObject[];
   const subject = subjectAreas.find((area) => Number(area.id) === 7 || /miljö- och hälsoskydd/i.test(valueText(area.name) ?? ""));
@@ -93,21 +106,23 @@ export async function collectSolnaRecords(baseUrl: string, input: { from: string
   const sourceUrl = "https://www.solna.se/om-solna-stad/arenden-beslut-och-protokoll/sok-i-diariet";
   const records = new Map<string, NormalizedRecord>();
   for (const window of windows(input.from, input.to)) {
-    for (const term of TERMS) {
+    for (const keyword of resolveSearchKeywords(input.keywords)) {
+      for (const term of keyword.queries) {
       const result = await jsonRequest(fetchFn, `${publishBase}search/${TENANT_ID}`, { method: "POST", body: JSON.stringify({ infoTypes: { document: true, case: true, meeting: false }, subjects: [subjectUniqueId], fromDate: `${window.from}T00:00:00Z`, toDate: `${window.to}T23:59:59Z`, searchText: term, maxResultRows: 300 }) }) as { documents?: JsonObject[]; cases?: JsonObject[] };
       for (const item of result.cases ?? []) {
         const uniqueId = valueText(item.uniqueId);
         if (!uniqueId) continue;
         const detail = await jsonRequest(fetchFn, `${publishBase}getcase/${TENANT_ID}`, { method: "POST", body: JSON.stringify({ uniqueId, fetchAmount: "all", includeParameter: true }) }) as JsonObject;
-        const record = caseRecord(item, detail, sourceUrl, input.runId);
-        if (record && record.confidence !== "irrelevant") records.set(record.externalId, record);
+        const record = caseRecord(item, detail, sourceUrl, input.runId, [keyword.id]);
+        if (record && record.confidence !== "irrelevant") mergeRecord(records, record);
       }
       for (const item of result.documents ?? []) {
         const uniqueId = valueText(item.uniqueId);
         if (!uniqueId) continue;
         const detail = await jsonRequest(fetchFn, `${publishBase}getdocument/${TENANT_ID}`, { method: "POST", body: JSON.stringify({ uniqueId, fetchAmount: "all", includeFile: false, includeMinis: true, includePdf: false, includePdfA: false, includeParameter: true }) }) as JsonObject;
-        const record = documentRecord(item, detail, sourceUrl, input.runId);
-        if (record && record.confidence !== "irrelevant") records.set(record.externalId, record);
+        const record = documentRecord(item, detail, sourceUrl, input.runId, [keyword.id]);
+        if (record && record.confidence !== "irrelevant") mergeRecord(records, record);
+      }
       }
     }
   }
@@ -117,5 +132,5 @@ export async function collectSolnaRecords(baseUrl: string, input: { from: string
 export const solnaAdapter = {
   id: "manual-solna",
   kind: "http-json" as const,
-  collect: (input: { from: string; to: string; runId: string }) => collectSolnaRecords(process.env.SOLNA_SOURCE_BASE_URL ?? "https://lexapi.solna.se/Lex2PublishWasm", input)
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) => collectSolnaRecords(process.env.SOLNA_SOURCE_BASE_URL ?? "https://lexapi.solna.se/Lex2PublishWasm", input)
 };

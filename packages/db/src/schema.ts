@@ -13,6 +13,26 @@ import {
   uuid
 } from "drizzle-orm/pg-core";
 
+export type DashboardPreferences = {
+  nameFilter: string;
+  countyFilter: string;
+  activeFilter: "all" | "active" | "inactive";
+  intervalFilter: "all" | "1" | "3" | "7" | "14" | "30";
+  statusFilter: string;
+  sortKey: "name" | "county" | "enabled" | "intervalDays" | "status";
+  sortDirection: "asc" | "desc";
+};
+
+export const DEFAULT_DASHBOARD_PREFERENCES: DashboardPreferences = {
+  nameFilter: "",
+  countyFilter: "all",
+  activeFilter: "all",
+  intervalFilter: "all",
+  statusFilter: "all",
+  sortKey: "name",
+  sortDirection: "asc"
+};
+
 export const appSchemaState = pgTable("app_schema_state", {
   id: integer("id").primaryKey().default(1),
   version: integer("version").notNull(),
@@ -24,6 +44,7 @@ export const appSettings = pgTable("app_settings", {
   alertEmail: text("alert_email"),
   defaultIntervalDays: integer("default_interval_days").notNull().default(7),
   baselineStart: date("baseline_start").notNull().default("2024-02-01"),
+  dashboardPreferences: jsonb("dashboard_preferences").$type<DashboardPreferences>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -139,6 +160,32 @@ export const records = pgTable(
   (table) => ({ externalUnique: uniqueIndex("records_source_external_unique").on(table.sourceId, table.externalId) })
 );
 
+export const searchKeywords = pgTable(
+  "search_keywords",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    keyword: text("keyword").notNull(),
+    normalizedKeyword: text("normalized_keyword").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => ({ normalizedUnique: uniqueIndex("search_keywords_normalized_unique").on(table.normalizedKeyword) })
+);
+
+export const recordKeywords = pgTable(
+  "record_keywords",
+  {
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => records.id, { onDelete: "cascade" }),
+    keywordId: uuid("keyword_id")
+      .notNull()
+      .references(() => searchKeywords.id, { onDelete: "cascade" })
+  },
+  (table) => ({ itemPk: primaryKey({ columns: [table.recordId, table.keywordId] }) })
+);
+
 export const categories = pgTable("categories", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -251,6 +298,7 @@ export const recordRelations = relations(records, ({ one, many }) => ({
   versions: many(recordVersions),
   documents: many(recordDocuments),
   categories: many(recordCategories),
+  keywords: many(recordKeywords),
   location: one(recordLocations)
 }));
 
@@ -265,6 +313,15 @@ export const categoryRelations = relations(categories, ({ many }) => ({
 export const recordCategoryRelations = relations(recordCategories, ({ one }) => ({
   record: one(records, { fields: [recordCategories.recordId], references: [records.id] }),
   category: one(categories, { fields: [recordCategories.categoryId], references: [categories.id] })
+}));
+
+export const searchKeywordRelations = relations(searchKeywords, ({ many }) => ({
+  records: many(recordKeywords)
+}));
+
+export const recordKeywordRelations = relations(recordKeywords, ({ one }) => ({
+  record: one(records, { fields: [recordKeywords.recordId], references: [records.id] }),
+  keyword: one(searchKeywords, { fields: [recordKeywords.keywordId], references: [searchKeywords.id] })
 }));
 
 export const recordDocumentRelations = relations(recordDocuments, ({ one }) => ({

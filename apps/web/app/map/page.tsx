@@ -17,7 +17,7 @@ export default async function MapPage() {
   try {
     const db = await ensureDatabaseReady();
     const rows = await db.select({ record: records, municipality: municipalities, location: recordLocations }).from(records).innerJoin(municipalities, eq(records.municipalityId, municipalities.id)).leftJoin(recordLocations, eq(recordLocations.recordId, records.id));
-    mapRecords = rows.map(({ record, municipality, location }) => ({ id: record.id, municipalityId: municipality.id, municipalityName: municipality.name, diaryNumber: record.diaryNumber, title: record.title, status: record.status, address: location?.address ?? null, latitude: location?.latitude ?? null, longitude: location?.longitude ?? null, geocodeStatus: location?.geocodeStatus ?? null, operationalStatus: location?.operationalStatus ?? null, archived: Boolean(record.archivedAt) }));
+    mapRecords = rows.map(({ record, municipality, location }) => ({ id: record.id, municipalityId: municipality.id, municipalityName: municipality.name, diaryNumber: record.diaryNumber, title: record.title, registeredDate: record.registeredDate, status: record.status, address: location?.address ?? null, latitude: location?.latitude ?? null, longitude: location?.longitude ?? null, geocodeStatus: location?.geocodeStatus ?? null, operationalStatus: location?.operationalStatus ?? null, archived: Boolean(record.archivedAt) }));
   } catch (error) {
     loadError = error;
   }

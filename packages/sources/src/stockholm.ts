@@ -1,4 +1,4 @@
-import { classifyTitle, splitByCalendarYear, type NormalizedDocument, type NormalizedRecord, STOCKHOLM_MUNICIPALITY_ID } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, splitByCalendarYear, type NormalizedDocument, type NormalizedRecord, STOCKHOLM_MUNICIPALITY_ID, type SearchKeywordInput } from "@kyltornet/core";
 
 type FetchLike = typeof fetch;
 
@@ -147,7 +147,7 @@ async function postActs(
 
 export async function collectStockholmRecords(
   baseUrl: string,
-  input: { from: string; to: string; runId: string },
+  input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] },
   fetchFn: FetchLike = fetch
 ): Promise<NormalizedRecord[]> {
   const appUrl = `${baseUrl.replace(/\/$/, "")}/app`;
@@ -164,17 +164,27 @@ export async function collectStockholmRecords(
   const actsEndpoint = absoluteUrl(baseUrl, decodeHtml(actsEndpointAttr));
   const requestUrl = `${baseUrl.replace(/\/$/, "")}/kontakta-oss`;
   const windows = splitByCalendarYear(input.from, input.to);
-  const terms = ["kyltorn", "kyl-torn", "kyl torn"];
-  const allRows: StockholmRow[] = [];
+  const allRows: Array<{ row: StockholmRow; keywordIds: string[] }> = [];
   for (const window of windows) {
-    for (const term of terms) allRows.push(...(await postSearch(fetchFn, endpoint, token, term, window.from, window.to, cookie)));
+    for (const keyword of resolveSearchKeywords(input.keywords)) {
+      for (const term of keyword.queries) {
+        for (const row of await postSearch(fetchFn, endpoint, token, term, window.from, window.to, cookie)) {
+          allRows.push({ row, keywordIds: [keyword.id] });
+        }
+      }
+    }
   }
 
   const records = new Map<string, NormalizedRecord>();
-  for (const row of allRows) {
+  for (const { row, keywordIds } of allRows) {
     const title = row.ErrandTitle?.trim();
     const externalId = row.ErrandId?.trim();
     if (!title || !externalId) continue;
+    const existing = records.get(externalId);
+    if (existing) {
+      existing.matchedKeywordIds = [...new Set([...(existing.matchedKeywordIds ?? []), ...keywordIds])];
+      continue;
+    }
     records.set(externalId, {
       externalId,
       municipalityId: STOCKHOLM_MUNICIPALITY_ID,
@@ -184,14 +194,15 @@ export async function collectStockholmRecords(
       registeredDate: row.ErrandStartDate?.trim() || null,
       classificationCode: row.RegisterPlanCode?.trim() || null,
       sourceUrl: appUrl,
-      confidence: classifyTitle(title, row.RegisterPlanCode),
+      confidence: confidenceForKeywordMatch(title, row.RegisterPlanCode, keywordIds),
       rawMetadata: {
         errandId: externalId,
         registerPlanLabel: row.RegisterPlanLabel ?? null,
         registerPlanDesignation: row.RegisterPlanDesignation ?? null,
         runId: input.runId
       },
-      documents: []
+      documents: [],
+      matchedKeywordIds: keywordIds
     });
   }
   const normalized = [...records.values()].filter((record) => record.confidence !== "irrelevant");
@@ -204,7 +215,7 @@ export async function collectStockholmRecords(
 export const stockholmAdapter = {
   id: "stockholm-webbdiarium",
   kind: "http-json" as const,
-  collect: (input: { from: string; to: string; runId: string }) =>
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) =>
     collectStockholmRecords(
       process.env.STOCKHOLM_SOURCE_BASE_URL ?? "https://etjanster.stockholm.se/MiljoforvaltningensDiarium",
       input

@@ -1,10 +1,9 @@
-import { classifyTitle, type NormalizedDocument, type NormalizedRecord } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, type NormalizedDocument, type NormalizedRecord, type SearchKeywordInput } from "@kyltornet/core";
 
 type FetchLike = typeof fetch;
 type RpcEnvelope = { result?: { result?: unknown }; session_id?: string; error?: { message?: string } };
 type SearchItem = { id?: string; title?: string; diarie?: string; diary_name?: string; object_link?: string; security?: string; handler?: string; contains_files?: boolean };
 type DetailDocument = { id?: string | number; dok_id?: string | number; name?: string; title?: string; subtitle?: string; type?: string; filename_b64?: string };
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"];
 
 function decodeResult(value: unknown): unknown {
   if (typeof value !== "string") return value;
@@ -31,14 +30,15 @@ function detailDocuments(baseUrl: string, value: Record<string, unknown>): Norma
   });
 }
 
-export async function collectSodertaljeRecords(baseUrl: string, input: { from: string; to: string; runId: string }, fetchFn: FetchLike = fetch): Promise<NormalizedRecord[]> {
+export async function collectSodertaljeRecords(baseUrl: string, input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }, fetchFn: FetchLike = fetch): Promise<NormalizedRecord[]> {
   const endpoint = `${baseUrl.replace(/\/$/, "")}/json`;
   const test = await rpc(fetchFn, endpoint, "CiceronsokServer:Test", {});
   const sessionId = test.session_id;
   if (!sessionId) throw new Error("Södertälje diarium returnerade ingen session");
   const records = new Map<string, NormalizedRecord>();
-  for (const [termIndex, term] of TERMS.entries()) {
-    const searchId = `kyltorn-${input.runId}-${termIndex}`;
+  for (const [keywordIndex, keyword] of resolveSearchKeywords(input.keywords).entries()) {
+    for (const [termIndex, term] of keyword.queries.entries()) {
+    const searchId = `kyltorn-${input.runId}-${keywordIndex}-${termIndex}`;
     const search = await rpc(fetchFn, endpoint, "CiceronsokServer:Search", { search_id: searchId, doctype: 6, text: term, param: JSON.stringify({ hasFiles: false, from_date: input.from, to_date: input.to }) }, sessionId);
     const searchResult = decodeResult(search.result?.result) as { hits?: number } | null;
     const hits = Number(searchResult?.hits ?? 0);
@@ -55,6 +55,11 @@ export async function collectSodertaljeRecords(baseUrl: string, input: { from: s
         const externalId = `${item.diary_name ?? "diarium"}:${diaryNumber ?? item.id}`;
         const sourceUrl = item.object_link ? new URL(item.object_link, `${baseUrl.replace(/\/$/, "")}/`).toString() : baseUrl;
         const documents = detailDocuments(baseUrl, details);
+        const existing = records.get(externalId);
+        if (existing) {
+          existing.matchedKeywordIds = [...new Set([...(existing.matchedKeywordIds ?? []), keyword.id])];
+          continue;
+        }
         records.set(externalId, {
           externalId,
           municipalityId: "sodertalje",
@@ -64,12 +69,14 @@ export async function collectSodertaljeRecords(baseUrl: string, input: { from: s
           registeredDate: [details.registered_date, details.date, details.motedat].find((value) => typeof value === "string") as string | undefined ?? null,
           classificationCode: item.diary_name ?? null,
           sourceUrl,
-          confidence: classifyTitle(item.title),
+          confidence: confidenceForKeywordMatch(item.title, null, [keyword.id]),
           rawMetadata: { diaryName: item.diary_name ?? null, security: item.security ?? null, handler: item.handler ?? null, containsFiles: item.contains_files ?? null, runId: input.runId },
-          documents
+          documents,
+          matchedKeywordIds: [keyword.id]
         });
       }
     }
+  }
   }
   return [...records.values()].filter((record) => record.confidence !== "irrelevant");
 }
@@ -77,5 +84,5 @@ export async function collectSodertaljeRecords(baseUrl: string, input: { from: s
 export const sodertaljeAdapter = {
   id: "manual-sodertalje",
   kind: "http-json" as const,
-  collect: (input: { from: string; to: string; runId: string }) => collectSodertaljeRecords(process.env.SODERTALJE_SOURCE_BASE_URL ?? "https://diariet.sodertalje.se", input)
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) => collectSodertaljeRecords(process.env.SODERTALJE_SOURCE_BASE_URL ?? "https://diariet.sodertalje.se", input)
 };

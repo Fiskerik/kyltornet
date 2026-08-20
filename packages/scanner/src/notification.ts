@@ -4,6 +4,7 @@ export type NotificationDecisionInput = {
   mode: RunMode;
   isNewRecord: boolean;
   contentChanged: boolean;
+  hasConfiguredKeywordMatch?: boolean;
   record: Pick<NormalizedRecord, "confidence" | "registeredDate">;
 };
 
@@ -19,5 +20,5 @@ export function shouldNotifyRecord(input: NotificationDecisionInput): boolean {
   if (input.mode === "baseline") return false;
   if (!input.isNewRecord) return false;
   if (input.contentChanged) return false;
-  return input.record.confidence === "high";
+  return input.record.confidence === "high" || input.hasConfiguredKeywordMatch === true;
 }

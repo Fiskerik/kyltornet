@@ -1,7 +1,9 @@
 import { DEFAULT_CATEGORIES, MONITORED_MUNICIPALITIES } from "@kyltornet/core";
 import { eq, sql } from "drizzle-orm";
 import { createDb, type Database } from "./client";
-import { appSettings, categories, municipalities, sources, watches } from "./schema";
+import { appSettings, categories, municipalities, searchKeywords, sources, watches } from "./schema";
+
+const DEFAULT_SEARCH_KEYWORDS = [{ keyword: "kyltorn", normalizedKeyword: "kyltorn" }];
 
 export async function seedDatabase(db: Database = createDb()) {
   await db.insert(municipalities).values(MONITORED_MUNICIPALITIES).onConflictDoUpdate({
@@ -9,6 +11,10 @@ export async function seedDatabase(db: Database = createDb()) {
     set: { county: sql`excluded.county`, name: sql`excluded.name` }
   });
   await db.insert(appSettings).values({ id: 1 }).onConflictDoNothing();
+  await db.insert(searchKeywords).values(DEFAULT_SEARCH_KEYWORDS.map((item) => ({ ...item, enabled: true }))).onConflictDoUpdate({
+    target: searchKeywords.normalizedKeyword,
+    set: { keyword: sql`excluded.keyword`, enabled: true, updatedAt: new Date() }
+  });
   await db.insert(categories).values(DEFAULT_CATEGORIES.map((category) => ({ ...category }))).onConflictDoNothing();
   const sourceRows = MONITORED_MUNICIPALITIES.map((municipality) => {
     const supported = {
@@ -41,6 +47,11 @@ export async function seedDatabase(db: Database = createDb()) {
     enabled: source.enabled,
     intervalDays: 7
   }))).onConflictDoNothing();
+  await db.execute(sql`INSERT INTO record_keywords (record_id, keyword_id)
+    SELECT records.id, search_keywords.id
+    FROM records CROSS JOIN search_keywords
+    WHERE search_keywords.normalized_keyword = 'kyltorn'
+    ON CONFLICT DO NOTHING`);
   await db.execute(sql`INSERT INTO record_categories (record_id, category_id) SELECT id, 'kyltorn' FROM records ON CONFLICT DO NOTHING`);
   await db.execute(sql`INSERT INTO record_categories (record_id, category_id) SELECT id, 'anmalan' FROM records WHERE lower(title) LIKE '%anmäl%' ON CONFLICT DO NOTHING`);
   await db.execute(sql`INSERT INTO record_categories (record_id, category_id) SELECT id, 'sanktionsavgift' FROM records WHERE lower(title) LIKE '%sanktionsavgift%' ON CONFLICT DO NOTHING`);

@@ -1,8 +1,7 @@
-import { classifyTitle, type NormalizedDocument, type NormalizedRecord } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, type NormalizedDocument, type NormalizedRecord, type SearchKeywordInput } from "@kyltornet/core";
 import { load } from "cheerio";
 
 type FetchLike = typeof fetch;
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"];
 
 function detailValue($: ReturnType<typeof load>, row: ReturnType<ReturnType<typeof load>>, label: RegExp): string | null {
   let value: string | null = null;
@@ -13,9 +12,10 @@ function detailValue($: ReturnType<typeof load>, row: ReturnType<ReturnType<type
   return value;
 }
 
-export async function collectVarmdoRecords(baseUrl: string, input: { from: string; to: string; runId: string }, fetchFn: FetchLike = fetch): Promise<NormalizedRecord[]> {
+export async function collectVarmdoRecords(baseUrl: string, input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }, fetchFn: FetchLike = fetch): Promise<NormalizedRecord[]> {
   const records = new Map<string, NormalizedRecord>();
-  for (const term of TERMS) {
+  for (const keyword of resolveSearchKeywords(input.keywords)) {
+    for (const term of keyword.queries) {
     for (let offset = 0; ; offset += 10) {
       const endpoint = new URL("Journal/SearchSimple", `${baseUrl.replace(/\/$/, "")}/`);
       endpoint.searchParams.set("searchstring", term);
@@ -51,6 +51,7 @@ export async function collectVarmdoRecords(baseUrl: string, input: { from: strin
         const existing = records.get(externalId);
         if (existing) {
           if (!existing.documents.some((item) => item.externalId === documentExternalId)) existing.documents.push(document);
+          existing.matchedKeywordIds = [...new Set([...(existing.matchedKeywordIds ?? []), keyword.id])];
           return;
         }
         records.set(externalId, {
@@ -62,13 +63,15 @@ export async function collectVarmdoRecords(baseUrl: string, input: { from: strin
           registeredDate: document.statusDate,
           classificationCode: null,
           sourceUrl: relatedUrl,
-          confidence: classifyTitle(title),
+          confidence: confidenceForKeywordMatch(title, null, [keyword.id]),
           rawMetadata: { caseYear: year, sequenceNumber: sequence, department: detailValue($, row, /^Från$/i), registratorEmail: "varmdo.kommun@varmdo.se", runId: input.runId },
-          documents: [document]
+          documents: [document],
+          matchedKeywordIds: [keyword.id]
         });
       });
       if (pageRows.length < 10) break;
     }
+  }
   }
   return [...records.values()].filter((record) => record.confidence !== "irrelevant");
 }
@@ -76,5 +79,5 @@ export async function collectVarmdoRecords(baseUrl: string, input: { from: strin
 export const varmdoAdapter = {
   id: "manual-varmdo",
   kind: "html" as const,
-  collect: (input: { from: string; to: string; runId: string }) => collectVarmdoRecords(process.env.VARMDO_SOURCE_BASE_URL ?? "https://varmdo.pj.360online.com", input)
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) => collectVarmdoRecords(process.env.VARMDO_SOURCE_BASE_URL ?? "https://varmdo.pj.360online.com", input)
 };

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordLocations, records, recordVersions, sources } from "@kyltornet/db";
+import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordKeywords, recordLocations, records, recordVersions, searchKeywords, sources } from "@kyltornet/db";
 import { AdminShell, DatabaseNotice } from "../../../components/admin-shell";
 import { buildRequestEmail, caseStatusKind, caseStatusLabel, collectExternalLinks, confidenceLabel, displayMetadata, formatDate, safeExternalUrl } from "../../../lib/display";
 import { hasSession } from "../../../lib/auth";
@@ -22,15 +22,16 @@ type PageProps = { params: Promise<{ recordId: string }> };
 async function loadRecord(recordId: string) {
   try {
     const db = await ensureDatabaseReady();
-    const [rows, versions, documents, categoryRows, assignments, location] = await Promise.all([
+    const [rows, versions, documents, categoryRows, assignments, keywordRows, location] = await Promise.all([
       db.select({ record: records, municipality: municipalities, source: sources }).from(records).innerJoin(municipalities, eq(records.municipalityId, municipalities.id)).innerJoin(sources, eq(records.sourceId, sources.id)).where(eq(records.id, recordId)).limit(1),
       db.select().from(recordVersions).where(eq(recordVersions.recordId, recordId)).orderBy(desc(recordVersions.createdAt)),
       db.select().from(recordDocuments).where(eq(recordDocuments.recordId, recordId)).orderBy(desc(recordDocuments.statusDate), desc(recordDocuments.lastSeenAt)),
       db.select().from(categories).orderBy(asc(categories.name)),
       db.select().from(recordCategories).where(eq(recordCategories.recordId, recordId)),
+      db.select({ id: searchKeywords.id, keyword: searchKeywords.keyword, enabled: searchKeywords.enabled }).from(recordKeywords).innerJoin(searchKeywords, eq(recordKeywords.keywordId, searchKeywords.id)).where(eq(recordKeywords.recordId, recordId)).orderBy(asc(searchKeywords.keyword)),
       db.select().from(recordLocations).where(eq(recordLocations.recordId, recordId)).limit(1)
     ]);
-    return { ok: true as const, row: rows[0] ?? null, versions, documents, categoryRows, assignments, location: location[0] ?? null };
+    return { ok: true as const, row: rows[0] ?? null, versions, documents, categoryRows, assignments, keywordRows, location: location[0] ?? null };
   } catch (error) {
     return { ok: false as const, error };
   }
@@ -47,7 +48,7 @@ export default async function RecordPage({ params }: PageProps) {
   }
   if (!result.row) notFound();
 
-  const { row, versions, documents, categoryRows, assignments, location } = result;
+  const { row, versions, documents, categoryRows, assignments, keywordRows, location } = result;
   const metadata = row.record.rawMetadata ?? {};
   const links = collectExternalLinks(metadata, row.record.sourceUrl);
   const metadataRows = displayMetadata(metadata);
@@ -74,6 +75,7 @@ export default async function RecordPage({ params }: PageProps) {
                 <div><dt>Diarienummer</dt><dd>{row.record.diaryNumber ?? "Saknas"}</dd></div>
                 <div><dt>Registrerat</dt><dd>{formatDate(row.record.registeredDate)}</dd></div>
                 <div><dt>Status</dt><dd><span className={`case-status case-status-${caseStatusKind(row.record.status)}`}>{caseStatusLabel(row.record.status)}</span></dd></div>
+                <div><dt>Matchande sökord</dt><dd>{keywordRows.length ? <div className="category-chips">{keywordRows.map((item) => <span className="category-chip" key={item.id}>{item.keyword}{item.enabled ? "" : " (inaktivt)"}</span>)}</div> : "Äldre träff utan sparat sökord"}</dd></div>
                 <div><dt>Klassificeringskod</dt><dd>{row.record.classificationCode ?? "Saknas"}</dd></div>
                 {location?.address && <div><dt>Adress/plats</dt><dd>{location.address}{location.latitude && location.longitude ? " (geokodad, ungefärlig position)" : ""}</dd></div>}
                 <div><dt>Först upptäckt</dt><dd>{formatDate(row.record.firstSeenAt, true)}</dd></div>

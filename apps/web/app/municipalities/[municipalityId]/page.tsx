@@ -89,7 +89,7 @@ export default async function MunicipalityPage({ params }: PageProps) {
           <div className="stat"><div className="stat-label">Tydliga träffar</div><div className="stat-value">{highConfidenceCount}</div></div>
           <div className="stat"><div className="stat-label">Senast verifierad</div><div className="stat-value stat-value-small">{latestRun?.finishedAt ? formatDate(latestRun.finishedAt, true) : "Inte körd"}</div></div>
         </section>
-        <RecordResultsClient showMunicipality={false} initialRows={recordData.rows} initialCategories={recordData.categories} />
+        <RecordResultsClient showMunicipality={false} initialRows={recordData.rows} initialCategories={recordData.categories} initialKeywords={recordData.keywords} />
     </AdminShell>
   );
 }

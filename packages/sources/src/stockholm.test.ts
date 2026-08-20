@@ -41,4 +41,30 @@ describe("collectStockholmRecords", () => {
     expect(records[0]?.documents[0]?.type).toBe("Anmälan hälsoskyddsverksamhet");
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
+
+  it("searches configured keywords independently and records every matching keyword", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/app")) {
+        return new Response(`<div data-anti-forgery-token='token' data-url-send-search-request='/Proxy/SearchDiary' data-url-get-errand-acts-request='/Proxy/GetErrandActs'></div>`, { headers: { "set-cookie": "SMIDENTITY=session; Path=/" } });
+      }
+      if (url.endsWith("/Proxy/GetErrandActs")) return Response.json([]);
+      const term = String((init?.body as FormData).get("ErrandTitle"));
+      return Response.json(term === "kyltorn" || term === "driftstopp" ? [{ ErrandId: "same", ErrandTitle: "Tillsyn av driftstopp", ErrandStartDate: "2026-08-01" }] : []);
+    });
+
+    const records = await collectStockholmRecords("https://example.test/diarium", {
+      from: "2026-08-01",
+      to: "2026-08-01",
+      runId: "run-2",
+      keywords: [
+        { id: "keyword-kyltorn", keyword: "kyltorn", queries: ["kyltorn"] },
+        { id: "keyword-driftstopp", keyword: "driftstopp", queries: ["driftstopp"] }
+      ]
+    }, fetchMock);
+
+    expect(records).toHaveLength(1);
+    expect(records[0]?.matchedKeywordIds).toEqual(["keyword-kyltorn", "keyword-driftstopp"]);
+    expect(records[0]?.confidence).toBe("review");
+  });
 });

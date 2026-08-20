@@ -51,4 +51,24 @@ describe("shouldNotifyRecord", () => {
       record: { ...highConfidenceRecord, registeredDate: "2024-02-03" }
     })).toBe(true);
   });
+
+  it("notifies a new explicit custom-keyword match even when it needs review", () => {
+    expect(shouldNotifyRecord({
+      mode: "scheduled",
+      isNewRecord: true,
+      contentChanged: false,
+      hasConfiguredKeywordMatch: true,
+      record: { confidence: "review", registeredDate: "2026-08-20" }
+    })).toBe(true);
+  });
+
+  it("keeps a review-only default match out of the notification batch", () => {
+    expect(shouldNotifyRecord({
+      mode: "scheduled",
+      isNewRecord: true,
+      contentChanged: false,
+      hasConfiguredKeywordMatch: false,
+      record: { confidence: "review", registeredDate: "2026-08-20" }
+    })).toBe(false);
+  });
 });

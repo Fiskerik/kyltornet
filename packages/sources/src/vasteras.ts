@@ -1,8 +1,10 @@
 import {
-  classifyTitle,
+  confidenceForKeywordMatch,
+  resolveSearchKeywords,
   splitByCalendarYear,
   type NormalizedDocument,
-  type NormalizedRecord
+  type NormalizedRecord,
+  type SearchKeywordInput
 } from "@kyltornet/core";
 
 type FetchLike = typeof fetch;
@@ -17,7 +19,6 @@ type RpcEnvelope = {
 
 type SearchItem = JsonObject;
 
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"] as const;
 const DIARY_NAME = "MOKN";
 const PAGE_SIZE = 100;
 const MAX_RESULTS = 250;
@@ -363,7 +364,8 @@ function normalizedRecord(
   baseUrl: string,
   item: SearchItem,
   details: JsonObject,
-  input: { runId: string }
+  input: { runId: string },
+  matchedKeywordIds: string[]
 ): NormalizedRecord | null {
   const id = itemId(item, details);
   const number = diaryNumber(item, details);
@@ -387,7 +389,7 @@ function normalizedRecord(
       ?? firstText(details, ["registered_date", "registeredDate", "date", "created_date", "createdDate"]),
     classificationCode: classification,
     sourceUrl,
-    confidence: classifyTitle(title, classification),
+    confidence: confidenceForKeywordMatch(title, classification, matchedKeywordIds),
     rawMetadata: {
       diaryName: diaryName(item, details),
       documentType: documentType(baseUrl, item, details),
@@ -400,13 +402,14 @@ function normalizedRecord(
       details,
       runId: input.runId
     },
-    documents: detailDocuments(baseUrl, item, details, sourceUrl)
+    documents: detailDocuments(baseUrl, item, details, sourceUrl),
+    matchedKeywordIds
   };
 }
 
 export async function collectVasterasRecords(
   baseUrl: string,
-  input: { from: string; to: string; runId: string },
+  input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] },
   fetchFn: FetchLike = fetch
 ): Promise<NormalizedRecord[]> {
   const endpoint = `${baseUrl.replace(/\/$/, "")}/json`;
@@ -414,24 +417,29 @@ export async function collectVasterasRecords(
   const sessionId = sessionFrom(test);
   if (!sessionId) throw new Error("Västerås e-diarium returnerade ingen session");
 
-  const candidates = new Map<string, { item: SearchItem; searchId: string }>();
+  const candidates = new Map<string, { item: SearchItem; searchId: string; keywordIds: Set<string> }>();
   const windows = splitByCalendarYear(input.from, input.to);
   for (const window of windows) {
-    for (const [termIndex, term] of TERMS.entries()) {
-      for (const result of await searchWindow(fetchFn, endpoint, sessionId, term, termIndex, window.from, window.to, input.runId)) {
-        if (!isMokn(result.item)) continue;
-        const key = candidateKey(baseUrl, result.item);
-        if (key && !candidates.has(key)) candidates.set(key, result);
+    for (const [keywordIndex, keyword] of resolveSearchKeywords(input.keywords).entries()) {
+      for (const [termIndex, term] of keyword.queries.entries()) {
+        for (const result of await searchWindow(fetchFn, endpoint, sessionId, term, keywordIndex * 100 + termIndex, window.from, window.to, input.runId)) {
+          if (!isMokn(result.item)) continue;
+          const key = candidateKey(baseUrl, result.item);
+          if (!key) continue;
+          const existing = candidates.get(key);
+          if (existing) existing.keywordIds.add(keyword.id);
+          else candidates.set(key, { ...result, keywordIds: new Set([keyword.id]) });
+        }
       }
     }
   }
 
   const records: NormalizedRecord[] = [];
-  for (const { item, searchId } of candidates.values()) {
+  for (const { item, searchId, keywordIds } of candidates.values()) {
     const id = itemId(item);
     if (!id) continue;
     const details = await readDetails(fetchFn, endpoint, searchId, id, sessionId);
-    const record = normalizedRecord(baseUrl, item, details, input);
+    const record = normalizedRecord(baseUrl, item, details, input, [...keywordIds]);
     if (record && record.confidence !== "irrelevant") records.push(record);
   }
   return records;
@@ -440,7 +448,7 @@ export async function collectVasterasRecords(
 export const vasterasAdapter = {
   id: "manual-vasteras",
   kind: "http-json" as const,
-  collect: (input: { from: string; to: string; runId: string }) =>
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) =>
     collectVasterasRecords(
       process.env.VASTERAS_SOURCE_BASE_URL ?? "https://e-diariet.vasteras.se",
       input

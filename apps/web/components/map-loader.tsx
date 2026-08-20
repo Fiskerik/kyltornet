@@ -10,6 +10,7 @@ export type MapRecord = {
   municipalityName: string;
   diaryNumber: string | null;
   title: string;
+  registeredDate: string | null;
   status: string | null;
   address: string | null;
   latitude: number | null;

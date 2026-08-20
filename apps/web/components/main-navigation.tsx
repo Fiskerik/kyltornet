@@ -5,13 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LoadingSpinner } from "./loading-spinner";
 
-export type MainTab = "selection" | "results" | "archive" | "map";
+export type MainTab = "selection" | "results" | "archive" | "map" | "guide";
 
 const items: Array<{ tab: MainTab; href: string; label: string }> = [
   { tab: "selection", href: "/", label: "Urval" },
   { tab: "results", href: "/results", label: "Resultat" },
   { tab: "archive", href: "/archive", label: "Arkiv" },
-  { tab: "map", href: "/map", label: "Karta" }
+  { tab: "map", href: "/map", label: "Karta" },
+  { tab: "guide", href: "/guide", label: "Så här funkar det" }
 ];
 
 export function MainNavigation({ activeTab }: { activeTab?: MainTab }) {

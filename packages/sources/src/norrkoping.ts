@@ -1,9 +1,8 @@
-import { classifyTitle, splitByCalendarYear, type NormalizedDocument, type NormalizedRecord } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, splitByCalendarYear, type NormalizedDocument, type NormalizedRecord, type SearchKeywordInput } from "@kyltornet/core";
 
 type FetchLike = typeof fetch;
 type JsonObject = Record<string, unknown>;
 
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"] as const;
 const PAGE_SIZE = 100;
 const MAX_PAGES_PER_QUERY = 500;
 const COVERAGE_WARNING =
@@ -114,7 +113,7 @@ function detailDocuments(baseUrl: string, value: NorrkopingCaseDetail): Normaliz
   return [...documents.values()];
 }
 
-function recordFromCase(baseUrl: string, detail: NorrkopingCaseDetail, runId: string, matchedTerms: string[]): NormalizedRecord | null {
+function recordFromCase(baseUrl: string, detail: NorrkopingCaseDetail, runId: string, matchedTerms: string[], matchedKeywordIds: string[]): NormalizedRecord | null {
   const externalId = text(detail.id);
   const title = text(detail.description);
   if (!externalId || !title) return null;
@@ -127,7 +126,7 @@ function recordFromCase(baseUrl: string, detail: NorrkopingCaseDetail, runId: st
     registeredDate: text(detail.date),
     classificationCode: text(detail.board),
     sourceUrl: publicCaseUrl(baseUrl, externalId),
-    confidence: classifyTitle(title),
+    confidence: confidenceForKeywordMatch(title, null, matchedKeywordIds),
     rawMetadata: {
       board: text(detail.board),
       unit: text(detail.unit),
@@ -137,7 +136,8 @@ function recordFromCase(baseUrl: string, detail: NorrkopingCaseDetail, runId: st
       matchedTerms,
       runId
     },
-    documents: detailDocuments(baseUrl, detail)
+    documents: detailDocuments(baseUrl, detail),
+    matchedKeywordIds
   };
 }
 
@@ -145,7 +145,8 @@ function recordFromDocument(
   baseUrl: string,
   detail: NorrkopingDocumentDetail,
   runId: string,
-  matchedTerms: string[]
+  matchedTerms: string[],
+  matchedKeywordIds: string[]
 ): NormalizedRecord | null {
   const documentId = text(detail.id);
   const title = text(detail.title) ?? text(detail.description);
@@ -168,7 +169,7 @@ function recordFromDocument(
     registeredDate: text(detail.date),
     classificationCode: text(detail.board),
     sourceUrl,
-    confidence: classifyTitle(title),
+    confidence: confidenceForKeywordMatch(title, null, matchedKeywordIds),
     rawMetadata: {
       board: text(detail.board),
       unit: text(detail.unit),
@@ -183,7 +184,8 @@ function recordFromDocument(
       matchedTerms,
       runId
     },
-    documents: document ? [document] : []
+    documents: document ? [document] : [],
+    matchedKeywordIds
   };
 }
 
@@ -226,26 +228,31 @@ async function collectSearchResults(
 
 export async function collectNorrkopingRecords(
   baseUrl: string,
-  input: { from: string; to: string; runId: string },
+  input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] },
   fetchFn: FetchLike = fetch
 ): Promise<NormalizedRecord[]> {
   const recordTerms = new Map<string, string[]>();
+  const recordKeywordIds = new Map<string, string[]>();
   const caseRows = new Map<string, NorrkopingSearchCase>();
   const documentRows = new Map<string, NorrkopingSearchDocument>();
 
   for (const window of splitByCalendarYear(input.from, input.to)) {
-    for (const term of TERMS) {
-      for (const row of await collectSearchResults(fetchFn, baseUrl, "cases", term, window.from, window.to)) {
-        const id = text(row.id);
-        if (!id) continue;
-        caseRows.set(id, row);
-        recordTerms.set(`case:${id}`, [...new Set([...(recordTerms.get(`case:${id}`) ?? []), term])]);
-      }
-      for (const row of await collectSearchResults(fetchFn, baseUrl, "documents", term, window.from, window.to)) {
-        const id = text(row.id);
-        if (!id) continue;
-        documentRows.set(id, row);
-        recordTerms.set(`document:${id}`, [...new Set([...(recordTerms.get(`document:${id}`) ?? []), term])]);
+    for (const keyword of resolveSearchKeywords(input.keywords)) {
+      for (const term of keyword.queries) {
+        for (const row of await collectSearchResults(fetchFn, baseUrl, "cases", term, window.from, window.to)) {
+          const id = text(row.id);
+          if (!id) continue;
+          caseRows.set(id, row);
+          recordTerms.set(`case:${id}`, [...new Set([...(recordTerms.get(`case:${id}`) ?? []), term])]);
+          recordKeywordIds.set(`case:${id}`, [...new Set([...(recordKeywordIds.get(`case:${id}`) ?? []), keyword.id])]);
+        }
+        for (const row of await collectSearchResults(fetchFn, baseUrl, "documents", term, window.from, window.to)) {
+          const id = text(row.id);
+          if (!id) continue;
+          documentRows.set(id, row);
+          recordTerms.set(`document:${id}`, [...new Set([...(recordTerms.get(`document:${id}`) ?? []), term])]);
+          recordKeywordIds.set(`document:${id}`, [...new Set([...(recordKeywordIds.get(`document:${id}`) ?? []), keyword.id])]);
+        }
       }
     }
   }
@@ -260,7 +267,7 @@ export async function collectNorrkopingRecords(
     const detail = caseDetails[index];
     const id = caseIds[index];
     if (!detail || !id) continue;
-    const record = recordFromCase(baseUrl, { ...caseRows.get(id), ...detail }, input.runId, recordTerms.get(`case:${id}`) ?? []);
+    const record = recordFromCase(baseUrl, { ...caseRows.get(id), ...detail }, input.runId, recordTerms.get(`case:${id}`) ?? [], recordKeywordIds.get(`case:${id}`) ?? []);
     if (record && record.confidence !== "irrelevant") records.set(record.externalId, record);
   }
 
@@ -274,7 +281,7 @@ export async function collectNorrkopingRecords(
     const id = documentIds[index];
     if (!detail || !id) continue;
     const document = documentRows.get(id);
-    const record = recordFromDocument(baseUrl, { ...document, ...detail }, input.runId, recordTerms.get(`document:${id}`) ?? []);
+    const record = recordFromDocument(baseUrl, { ...document, ...detail }, input.runId, recordTerms.get(`document:${id}`) ?? [], recordKeywordIds.get(`document:${id}`) ?? []);
     if (!record || record.confidence === "irrelevant") continue;
     const existing = records.get(record.externalId);
     if (!existing) {
@@ -286,6 +293,7 @@ export async function collectNorrkopingRecords(
     }
     const existingTerms = Array.isArray(existing.rawMetadata.matchedTerms) ? existing.rawMetadata.matchedTerms : [];
     existing.rawMetadata.matchedTerms = [...new Set([...existingTerms, ...((record.rawMetadata.matchedTerms as string[] | undefined) ?? [])])];
+    existing.matchedKeywordIds = [...new Set([...(existing.matchedKeywordIds ?? []), ...(record.matchedKeywordIds ?? [])])];
   }
   return [...records.values()];
 }
@@ -293,6 +301,6 @@ export async function collectNorrkopingRecords(
 export const norrkopingAdapter = {
   id: "manual-norrkoping",
   kind: "http-json" as const,
-  collect: (input: { from: string; to: string; runId: string }) =>
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) =>
     collectNorrkopingRecords(process.env.NORRKOPING_SOURCE_BASE_URL ?? "https://diariet.norrkoping.se", input)
 };

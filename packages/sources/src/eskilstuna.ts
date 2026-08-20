@@ -1,4 +1,4 @@
-import { classifyTitle, type NormalizedDocument, type NormalizedRecord } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, type NormalizedDocument, type NormalizedRecord, type SearchKeywordInput } from "@kyltornet/core";
 import { load } from "cheerio";
 
 type FetchLike = typeof fetch;
@@ -9,7 +9,6 @@ export const ESKILSTUNA_FORM_URL =
 export const ESKILSTUNA_API_URL = "https://lexproxy.eskilstuna.se/publish/Publish/search";
 export const ESKILSTUNA_TENANT_GUID = "8dc12250-9b46-4367-b14c-428b8ace3abd";
 
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"] as const;
 const MAX_WINDOW_DAYS = 31;
 const COVERAGE_WARNING =
   "Eskilstunas publika källa är dokument-sökning i Samhällsbyggnadsnämndens diarium och visar bara den senaste tiden (ungefär en till två månader). Ärendesökningen är för närvarande trasig; äldre eller opublicerade kyltornshandlingar kan därför saknas.";
@@ -224,7 +223,7 @@ function normalizedDocument(formUrl: string, value: EskilstunaDocument): Normali
   };
 }
 
-function normalizedRecord(formUrl: string, apiBaseUrl: string, value: EskilstunaDocument, runId: string, matchedTerms: string[]): NormalizedRecord | null {
+function normalizedRecord(formUrl: string, apiBaseUrl: string, value: EskilstunaDocument, runId: string, matchedTerms: string[], matchedKeywordIds: string[]): NormalizedRecord | null {
   const id = text(value.id);
   const title = text(value.description);
   if (!id || !title) return null;
@@ -240,7 +239,7 @@ function normalizedRecord(formUrl: string, apiBaseUrl: string, value: Eskilstuna
     registeredDate: dateText(value.finalizedSign) ?? dateText(value.modifiedSign) ?? dateText(value.createdSign) ?? text(value.date),
     classificationCode: diaryName(value) ?? "SBYN",
     sourceUrl,
-    confidence: classifyTitle(title),
+    confidence: confidenceForKeywordMatch(title, null, matchedKeywordIds),
     rawMetadata: {
       opaqueDocumentId: id,
       index: text(value.index),
@@ -256,7 +255,8 @@ function normalizedRecord(formUrl: string, apiBaseUrl: string, value: Eskilstuna
       matchedTerms,
       runId
     },
-    documents: document ? [document] : []
+    documents: document ? [document] : [],
+    matchedKeywordIds
   };
 }
 
@@ -282,7 +282,7 @@ async function searchDocuments(
 
 export async function collectEskilstunaRecords(
   formUrl: string,
-  input: { from: string; to: string; runId: string },
+  input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] },
   fetchFn: FetchLike = fetch,
   apiBaseUrl = ESKILSTUNA_API_URL
 ): Promise<NormalizedRecord[]> {
@@ -290,13 +290,17 @@ export async function collectEskilstunaRecords(
   const effectiveFrom = clampFromDate(input.from, input.to);
   const rows = new Map<string, EskilstunaDocument>();
   const matchedTerms = new Map<string, string[]>();
+  const matchedKeywordIds = new Map<string, string[]>();
   for (const window of dateWindows(effectiveFrom, input.to)) {
-    for (const term of TERMS) {
-      for (const row of await searchDocuments(fetchFn, apiBaseUrl, subjectToken, term, window.from, window.to)) {
-        const id = text(row.id);
-        if (!id) continue;
-        rows.set(id, row);
-        matchedTerms.set(id, [...new Set([...(matchedTerms.get(id) ?? []), term])]);
+    for (const keyword of resolveSearchKeywords(input.keywords)) {
+      for (const term of keyword.queries) {
+        for (const row of await searchDocuments(fetchFn, apiBaseUrl, subjectToken, term, window.from, window.to)) {
+          const id = text(row.id);
+          if (!id) continue;
+          rows.set(id, row);
+          matchedTerms.set(id, [...new Set([...(matchedTerms.get(id) ?? []), term])]);
+          matchedKeywordIds.set(id, [...new Set([...(matchedKeywordIds.get(id) ?? []), keyword.id])]);
+        }
       }
     }
   }
@@ -316,7 +320,7 @@ export async function collectEskilstunaRecords(
   const records = new Map<string, NormalizedRecord>();
   for (const [id, row] of rows) {
     const value = { ...row, ...(details.get(id) ?? {}) } as EskilstunaDocument;
-    const record = normalizedRecord(formUrl, apiBaseUrl, value, input.runId, matchedTerms.get(id) ?? []);
+    const record = normalizedRecord(formUrl, apiBaseUrl, value, input.runId, matchedTerms.get(id) ?? [], matchedKeywordIds.get(id) ?? []);
     if (record && record.confidence !== "irrelevant") {
       if (detailFailures.has(id)) record.rawMetadata.detailWarning = "Dokumentdetaljen kunde inte hämtas; sökresultatets metadata visas.";
       records.set(record.externalId, record);
@@ -328,6 +332,6 @@ export async function collectEskilstunaRecords(
 export const eskilstunaAdapter = {
   id: "manual-eskilstuna",
   kind: "http-json" as const,
-  collect: (input: { from: string; to: string; runId: string }) =>
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) =>
     collectEskilstunaRecords(process.env.ESKILSTUNA_SOURCE_BASE_URL ?? ESKILSTUNA_FORM_URL, input)
 };

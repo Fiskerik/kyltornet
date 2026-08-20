@@ -1,11 +1,10 @@
-import { classifyTitle, type NormalizedDocument, type NormalizedRecord } from "@kyltornet/core";
+import { confidenceForKeywordMatch, resolveSearchKeywords, type NormalizedDocument, type NormalizedRecord, type SearchKeywordInput } from "@kyltornet/core";
 import { load } from "cheerio";
 
 type FetchLike = typeof fetch;
 type SearchKind = "case" | "document";
 type HiddenFields = Record<string, string>;
 
-const TERMS = ["kyltorn", "kyl-torn", "kyl torn"];
 
 function cookieHeader(headers: Headers): string {
   const values = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.()
@@ -95,7 +94,7 @@ function detailValue($: ReturnType<typeof load>, label: RegExp): string | null {
   return value;
 }
 
-async function collectCase(fetchFn: FetchLike, caseUrl: string, runId: string): Promise<NormalizedRecord | null> {
+async function collectCase(fetchFn: FetchLike, caseUrl: string, runId: string, matchedKeywordIds: string[]): Promise<NormalizedRecord | null> {
   const response = await fetchFn(caseUrl, { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(60_000), cache: "no-store" });
   if (!response.ok) throw new Error(`Huddinge ärendesida svarade ${response.status}`);
   const $ = load(await response.text());
@@ -132,7 +131,7 @@ async function collectCase(fetchFn: FetchLike, caseUrl: string, runId: string): 
     registeredDate: detailValue($, /^Reg\.datum$/i),
     classificationCode: caseType?.match(/^\S+/)?.[0] ?? null,
     sourceUrl: caseUrl,
-    confidence: classifyTitle(title, caseType),
+    confidence: confidenceForKeywordMatch(title, caseType, matchedKeywordIds),
     rawMetadata: {
       diaryRef,
       caseRef,
@@ -143,7 +142,8 @@ async function collectCase(fetchFn: FetchLike, caseUrl: string, runId: string): 
       registratorEmail: "mbf@huddinge.se",
       runId
     },
-    documents
+    documents,
+    matchedKeywordIds
   };
 }
 
@@ -161,22 +161,28 @@ async function mapWithConcurrency<T, R>(items: T[], mapper: (item: T) => Promise
 
 export async function collectHuddingeRecords(
   baseUrl: string,
-  input: { from: string; to: string; runId: string },
+  input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] },
   fetchFn: FetchLike = fetch
 ): Promise<NormalizedRecord[]> {
-  const caseUrls = new Set<string>();
-  for (const term of TERMS) {
-    for (const kind of ["case", "document"] as const) {
-      for (const url of await search(fetchFn, baseUrl, kind, term, input.from, input.to)) caseUrls.add(url);
+  const caseUrls = new Map<string, Set<string>>();
+  for (const keyword of resolveSearchKeywords(input.keywords)) {
+    for (const term of keyword.queries) {
+      for (const kind of ["case", "document"] as const) {
+        for (const url of await search(fetchFn, baseUrl, kind, term, input.from, input.to)) {
+          const ids = caseUrls.get(url) ?? new Set<string>();
+          ids.add(keyword.id);
+          caseUrls.set(url, ids);
+        }
+      }
     }
   }
-  const records = await mapWithConcurrency([...caseUrls], (url) => collectCase(fetchFn, url, input.runId));
+  const records = await mapWithConcurrency([...caseUrls.entries()], ([url, ids]) => collectCase(fetchFn, url, input.runId, [...ids]));
   return records.filter((record): record is NormalizedRecord => Boolean(record && record.confidence !== "irrelevant"));
 }
 
 export const huddingeAdapter = {
   id: "manual-huddinge",
   kind: "html" as const,
-  collect: (input: { from: string; to: string; runId: string }) =>
+  collect: (input: { from: string; to: string; runId: string; keywords?: SearchKeywordInput[] }) =>
     collectHuddingeRecords(process.env.HUDDINGE_SOURCE_BASE_URL ?? "https://externtdiarium.huddinge.se", input)
 };

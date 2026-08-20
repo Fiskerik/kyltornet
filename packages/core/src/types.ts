@@ -26,12 +26,23 @@ export type NormalizedRecord = {
   confidence: Confidence;
   rawMetadata: Record<string, unknown>;
   documents: NormalizedDocument[];
+  /** IDs of configured search keywords whose source query returned this record. */
+  matchedKeywordIds?: string[];
+};
+
+export type SearchKeywordInput = {
+  id: string;
+  keyword: string;
+  /** Query variants sent to the source. All variants map back to this keyword. */
+  queries: string[];
 };
 
 export type AdapterInput = {
   from: string;
   to: string;
   runId: string;
+  /** Configured keywords. Missing/empty input uses the legacy kyltorn variants. */
+  keywords?: SearchKeywordInput[];
 };
 
 export interface SourceAdapter {

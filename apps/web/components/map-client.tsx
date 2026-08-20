@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, useMap } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CircleMarker, GeoJSON, MapContainer, Pane, Popup, TileLayer, useMap } from "react-leaflet";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { geoJSON as createGeoJsonLayer, type Layer } from "leaflet";
+import type { CircleMarker as LeafletCircleMarker } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { MapRecord } from "./map-loader";
 import { caseStatusKind, caseStatusLabel } from "../lib/display";
@@ -20,7 +22,20 @@ function markerKind(record: MapRecord) {
   return caseStatusKind(record.status);
 }
 
-function hasLocatedAddress(record: MapRecord): record is MapRecord & { address: string; latitude: number; longitude: number } {
+function markerRank(record: MapRecord) {
+  const kind = markerKind(record);
+  return kind === "active" ? 0 : kind === "ongoing" ? 1 : kind === "closed" ? 2 : 3;
+}
+
+function displayDate(value: string | null) {
+  if (!value) return "Datum saknas";
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("sv-SE");
+}
+
+type LocatedMapRecord = MapRecord & { address: string; latitude: number; longitude: number };
+
+function hasLocatedAddress(record: MapRecord): boolean {
   return record.geocodeStatus === "located"
     && Boolean(record.address?.trim())
     && Number.isFinite(record.latitude)
@@ -53,12 +68,64 @@ function MapViewport({ boundaries, selectedBoundary, resetToken }: { boundaries:
   return null;
 }
 
+function MarkerLayer({
+  records,
+  focusedId
+}: {
+  records: LocatedMapRecord[];
+  focusedId: string | null;
+}) {
+  const map = useMap();
+  const markerRefs = useRef(new Map<string, LeafletCircleMarker>());
+
+  useEffect(() => {
+    if (!focusedId) return;
+    const marker = markerRefs.current.get(focusedId);
+    if (!marker) return;
+    const latLng = marker.getLatLng();
+    map.setView(latLng, Math.max(map.getZoom(), 12), { animate: true });
+    marker.openPopup();
+  }, [focusedId, map]);
+
+  return <>
+    {records.map((record) => {
+      const kind = markerKind(record);
+      const statusLabel = record.operationalStatus === "active" ? "Aktivt kyltorn" : caseStatusLabel(record.status);
+      return <CircleMarker
+        key={record.id}
+        pane="municipality-markers"
+        bubblingMouseEvents={false}
+        ref={(marker) => {
+          if (marker) markerRefs.current.set(record.id, marker);
+          else markerRefs.current.delete(record.id);
+        }}
+        center={[record.latitude, record.longitude]}
+        radius={8}
+        pathOptions={{ color: "#fff", weight: 2, fillColor: markerColors[kind], fillOpacity: 0.95 }}
+      >
+        <Popup>
+          <div className="map-popup">
+            <strong>{record.title}</strong>
+            <span><b>Kommun:</b> {record.municipalityName}</span>
+            <span><b>Diarienummer:</b> {record.diaryNumber ?? "Saknas"}</span>
+            <span><b>Status:</b> {statusLabel}</span>
+            <small><b>Adress:</b> {record.address}<br />Positionen är ungefärlig.</small>
+            <a href={`/records/${record.id}`}>Öppna ärendedetaljer →</a>
+          </div>
+        </Popup>
+      </CircleMarker>;
+    })}
+  </>;
+}
+
 export function MapClient({ records }: { records: MapRecord[] }) {
+  const router = useRouter();
   const [boundaries, setBoundaries] = useState<FeatureCollection<Geometry, BoundaryProperties> | null>(null);
   const [municipality, setMunicipality] = useState("all");
   const [status, setStatus] = useState("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [resetToken, setResetToken] = useState(0);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,27 +152,40 @@ export function MapClient({ records }: { records: MapRecord[] }) {
     () => municipality === "all" ? null : boundaries?.features.find((feature) => feature.properties.id === municipality) ?? null,
     [boundaries, municipality]
   );
-  const selected = records.filter((record) =>
+  const selected = useMemo(() => records.filter((record) =>
     (includeArchived || !record.archived)
     && (municipality === "all" || record.municipalityId === municipality)
     && (status === "all" || markerKind(record) === status)
-  );
-  const located = selected.filter(hasLocatedAddress);
-  const unlocated = selected.filter((record) => !hasLocatedAddress(record));
-
-  function selectMunicipality(id: string) {
-    setMunicipality((current) => current === id ? "all" : id);
-  }
+  ), [includeArchived, municipality, records, status]);
+  const sortedSelected = useMemo(() => [...selected].sort((left, right) => {
+    const rankDifference = markerRank(left) - markerRank(right);
+    if (rankDifference) return rankDifference;
+    const rightDate = right.registeredDate ?? "";
+    const leftDate = left.registeredDate ?? "";
+    return rightDate.localeCompare(leftDate);
+  }), [selected]);
+  const located = useMemo(() => selected.filter((record): record is LocatedMapRecord => hasLocatedAddress(record)), [selected]);
+  const unlocated = useMemo(() => selected.filter((record) => !hasLocatedAddress(record)), [selected]);
 
   function resetCountyView() {
     setMunicipality("all");
     setResetToken((current) => current + 1);
   }
 
+  const focusRecord = (record: MapRecord) => {
+    if (hasLocatedAddress(record)) {
+      setFocusedId(record.id);
+      return;
+    }
+    router.push(`/records/${record.id}`);
+  };
+
   function onEachFeature(feature: Feature<Geometry, BoundaryProperties>, layer: Layer) {
     const selectedFeature = feature.properties.id === municipality;
     layer.bindTooltip(`${feature.properties.name}${selectedFeature ? " – klicka för att återställa" : ""}`, { sticky: true });
-    layer.on("click", () => selectMunicipality(feature.properties.id));
+    layer.on("click", () => {
+      setMunicipality((current) => current === feature.properties.id ? "all" : feature.properties.id);
+    });
   }
 
   return <>
@@ -143,9 +223,11 @@ export function MapClient({ records }: { records: MapRecord[] }) {
         <MapContainer center={MONITORED_AREA_CENTER} zoom={MONITORED_AREA_ZOOM} minZoom={6} scrollWheelZoom className="leaflet-map">
           <MapViewport boundaries={boundaries} selectedBoundary={selectedBoundary} resetToken={resetToken} />
           <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          {boundaries && <GeoJSON
+          {boundaries && <Pane name="municipality-boundaries" style={{ zIndex: 350 }}>
+            <GeoJSON
             key={`${municipality}-${boundaries.features.length}`}
             data={boundaries}
+            bubblingMouseEvents={false}
             style={(feature) => {
               const selectedFeature = feature?.properties.id === municipality;
               const anotherSelected = municipality !== "all" && !selectedFeature;
@@ -157,29 +239,13 @@ export function MapClient({ records }: { records: MapRecord[] }) {
                 weight: selectedFeature ? 4 : 2
               };
             }}
+            pathOptions={{ pane: "municipality-boundaries", interactive: true }}
             onEachFeature={onEachFeature}
-          />}
-          {located.map((record) => {
-            const kind = markerKind(record);
-            const statusLabel = record.operationalStatus === "active" ? "Aktivt kyltorn" : caseStatusLabel(record.status);
-            return <CircleMarker
-              key={record.id}
-              center={[record.latitude, record.longitude]}
-              radius={8}
-              pathOptions={{ color: "#fff", weight: 2, fillColor: markerColors[kind], fillOpacity: 0.95 }}
-            >
-              <Popup>
-                <div className="map-popup">
-                  <strong>{record.title}</strong>
-                  <span><b>Kommun:</b> {record.municipalityName}</span>
-                  <span><b>Diarienummer:</b> {record.diaryNumber ?? "Saknas"}</span>
-                  <span><b>Status:</b> {statusLabel}</span>
-                  <small><b>Adress:</b> {record.address}<br />Positionen är ungefärlig.</small>
-                  <a href={`/records/${record.id}`}>Öppna ärendedetaljer →</a>
-                </div>
-              </Popup>
-            </CircleMarker>;
-          })}
+            />
+          </Pane>}
+          <Pane name="municipality-markers" style={{ zIndex: 460 }}>
+            <MarkerLayer records={located} focusedId={focusedId} />
+          </Pane>
         </MapContainer>
       </div>
       <aside className="map-sidebar">
@@ -192,6 +258,32 @@ export function MapClient({ records }: { records: MapRecord[] }) {
         </div>
         {municipality !== "all" && <button className="button button-secondary button-small" type="button" onClick={resetCountyView}>← Till hela bevakningsområdet</button>}
         <p>{located.length} ärenden med publicerad adress visas på kartan.</p>
+        <div className="map-case-list" aria-label={municipality === "all" ? "Ärenden i bevakningsområdet" : `Ärenden i ${municipalities.find(([id]) => id === municipality)?.[1] ?? "vald kommun"}`}>
+          <div className="map-case-list-heading">
+            <h3>{municipality === "all" ? "Ärenden" : municipalities.find(([id]) => id === municipality)?.[1] ?? "Vald kommun"}</h3>
+            <span>{sortedSelected.length}</span>
+          </div>
+          {sortedSelected.length === 0 && <p className="map-empty">Inga ärenden matchar urvalet.</p>}
+          {sortedSelected.length > 0 && <ul>
+            {sortedSelected.map((record) => {
+              const kind = markerKind(record);
+              const isLocated = hasLocatedAddress(record);
+              const statusLabel = record.operationalStatus === "active" ? "Aktivt kyltorn" : caseStatusLabel(record.status);
+              return <li key={record.id} className={focusedId === record.id ? "is-focused" : undefined}>
+                <button type="button" className="map-case-select" onClick={() => focusRecord(record)}>
+                  <span className="map-case-status" style={{ background: markerColors[kind] }} aria-label={statusLabel} />
+                  <span className="map-case-content">
+                    <strong>{record.diaryNumber ?? "Utan diarienummer"}</strong>
+                    <span className="map-case-title">{record.title}</span>
+                    <small>{statusLabel} · {record.address ?? "Adress saknas"} · {displayDate(record.registeredDate)}</small>
+                  </span>
+                  <span className="map-case-action">{isLocated ? "Visa" : "Öppna"} →</span>
+                </button>
+                <a className="map-case-direct-link" href={`/records/${record.id}`}>Ärendedetaljer</a>
+              </li>;
+            })}
+          </ul>}
+        </div>
         {unlocated.length > 0 && <details>
           <summary>{unlocated.length} utan geokodad adress</summary>
           <ul>{unlocated.slice(0, 20).map((record) => <li key={record.id}><a href={`/records/${record.id}`}>{record.diaryNumber ?? record.title}</a></li>)}</ul>

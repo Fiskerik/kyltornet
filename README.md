@@ -27,7 +27,9 @@ Knappen **Kör alla nu** hämtar alla aktiverade kommuner direkt i en Vercel Fun
 
 Första lyckade körningen per källa är alltid en tyst historisk baslinje. Handlingarnas publika metadata sparas; själva dokumentfilen sparas aldrig. När en registratorsadress är verifierad kan detaljsidan öppna ett färdigifyllt e-postutkast med diarienummer och ärenderubrik.
 
-Flikarna Resultat och Arkiv har fritext-, kommun-, status-, kategori- och datumfilter. Ett ärende kan ha flera egna kategorier. Karta använder SCB:s förenklade CC0-kommungränser och OpenStreetMap. Nya adresser geokodas server-side via Nominatim med högst ett anrop per sekund och svaret cachelagras i databasen. Sätt `GEOCODING_ENABLED=false` för att stänga av automatisk geokodning.
+Urvalsvyn sparar sina filter och sin sortering i databasen när du väljer **Spara ändringar**. Där kan du också lägga till upp till 20 separata sökord eller fraser; `kyltorn` är obligatoriskt och utökas automatiskt med varianterna `kyl-torn` och `kyl torn`. Varje träff kopplas till alla sökord som gav utslag, även om ett eget sökord senare inaktiveras.
+
+Flikarna Resultat och Arkiv har fritext-, kommun-, status-, sökords-, kategori- och datumfilter. Ett ärende kan ha flera sökord och egna kategorier. Karta använder SCB:s förenklade CC0-kommungränser och OpenStreetMap. Nya adresser geokodas server-side via Nominatim med högst ett anrop per sekund och svaret cachelagras i databasen. Kartans högerspalt är en alternativ klickbar ärendelista; kommungränserna ligger under markörerna så att markörernas informationsrutor går att öppna. Sätt `GEOCODING_ENABLED=false` för att stänga av automatisk geokodning.
 
 ## Säkerhet
 

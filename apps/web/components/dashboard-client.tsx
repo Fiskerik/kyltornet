@@ -4,9 +4,19 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { INTERVAL_OPTIONS } from "@kyltornet/core";
 import { LoadingSpinner } from "./loading-spinner";
+import { KeywordEditor } from "./keyword-editor";
 
 type Municipality = { id: string; name: string; county: string; enabled: boolean; automated: boolean; intervalDays: number; status: string; watchId?: string };
 type MunicipalitySortKey = "name" | "county" | "enabled" | "intervalDays" | "status";
+type DashboardPreferences = {
+  nameFilter: string;
+  countyFilter: string;
+  activeFilter: "all" | "active" | "inactive";
+  intervalFilter: "all" | "1" | "3" | "7" | "14" | "30";
+  statusFilter: string;
+  sortKey: MunicipalitySortKey;
+  sortDirection: "asc" | "desc";
+};
 
 const sortableHeaderStyle = { display: "inline-flex", alignItems: "center", gap: ".35rem", padding: 0, border: 0, color: "inherit", background: "transparent", font: "inherit", fontWeight: 800, letterSpacing: "inherit", textTransform: "inherit" } as const;
 const columnFilterStyle = { width: "100%", minWidth: "6rem", marginTop: ".55rem", padding: ".38rem .45rem", border: "1px solid var(--line)", borderRadius: ".5rem", color: "var(--ink)", background: "white", fontSize: ".75rem", fontWeight: 500, letterSpacing: "normal", textTransform: "none" } as const;
@@ -18,6 +28,8 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
   const [municipalities, setMunicipalities] = useState(initialMunicipalities);
   const [message, setMessage] = useState("");
   const [running, setRunning] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [keywords, setKeywords] = useState(["kyltorn"]);
   const [latestStatus, setLatestStatus] = useState("Väntar på första körning");
   const [nameFilter, setNameFilter] = useState("");
   const [countyFilter, setCountyFilter] = useState("all");
@@ -71,6 +83,19 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
         }
         if (result.settings?.alertEmail) setEmail(result.settings.alertEmail);
         if (result.settings?.defaultIntervalDays) setDefaultInterval(result.settings.defaultIntervalDays);
+        if (Array.isArray(result.keywords) && result.keywords.every((keyword: unknown) => typeof keyword === "string")) {
+          setKeywords(result.keywords);
+        }
+        const preferences = result.settings?.dashboardPreferences as Partial<DashboardPreferences> | undefined;
+        if (preferences) {
+          if (typeof preferences.nameFilter === "string") setNameFilter(preferences.nameFilter);
+          if (typeof preferences.countyFilter === "string") setCountyFilter(preferences.countyFilter);
+          if (preferences.activeFilter === "all" || preferences.activeFilter === "active" || preferences.activeFilter === "inactive") setActiveFilter(preferences.activeFilter);
+          if (typeof preferences.intervalFilter === "string" && ["all", "1", "3", "7", "14", "30"].includes(preferences.intervalFilter)) setIntervalFilter(preferences.intervalFilter as DashboardPreferences["intervalFilter"]);
+          if (typeof preferences.statusFilter === "string") setStatusFilter(preferences.statusFilter);
+          if (preferences.sortKey === "name" || preferences.sortKey === "county" || preferences.sortKey === "enabled" || preferences.sortKey === "intervalDays" || preferences.sortKey === "status") setSortKey(preferences.sortKey);
+          if (preferences.sortDirection === "asc" || preferences.sortDirection === "desc") setSortDirection(preferences.sortDirection);
+        }
         if (Array.isArray(result.municipalities)) {
           setMunicipalities(result.municipalities.map((row: { municipality: { id: string; name: string; county: string }; source: { kind: string; enabled: boolean } | null; watch: { id: string; enabled: boolean; intervalDays: number; lastError: string | null; lastSuccessAt: string | null } | null }) => ({
             id: row.municipality.id,
@@ -92,10 +117,27 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
   }
 
   async function save() {
+    if (saving) return;
+    setSaving(true);
     setMessage("Sparar…");
-    const response = await fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ alertEmail: email, defaultIntervalDays: defaultInterval, watches: municipalities.filter((item) => item.watchId && item.automated).map(({ watchId, enabled, intervalDays }) => ({ id: watchId, enabled, intervalDays })) }) });
-    const result = await response.json();
-    setMessage(response.ok ? "Sparat" : (result.error ?? "Kunde inte spara"));
+    try {
+      const response = await fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        alertEmail: email,
+        defaultIntervalDays: defaultInterval,
+        keywords,
+        dashboardPreferences: { nameFilter, countyFilter, activeFilter, intervalFilter, statusFilter, sortKey, sortDirection },
+        watches: municipalities.filter((item) => item.watchId && item.automated).map(({ watchId, enabled, intervalDays }) => ({ id: watchId, enabled, intervalDays }))
+      }) });
+      const result = await response.json() as { error?: string; keywords?: string[] };
+      if (response.ok) {
+        if (Array.isArray(result.keywords)) setKeywords(result.keywords);
+        setMessage("Sparat");
+      } else setMessage(result.error ?? "Kunde inte spara");
+    } catch {
+      setMessage("Kunde inte spara inställningarna. Försök igen.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function runNow() {
@@ -129,7 +171,7 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
       </div>
       <section className="stats"><div className="stat"><div className="stat-label">Aktiva kommuner</div><div className="stat-value">{activeCount}<span style={{ color: "var(--muted)", fontSize: "1rem", fontWeight: 500 }}> / {municipalities.length}</span></div></div><div className="stat"><div className="stat-label">Standardintervall</div><div className="stat-value">{defaultInterval}<span style={{ color: "var(--muted)", fontSize: "1rem", fontWeight: 500 }}> dagar</span></div></div><div className="stat"><div className="stat-label">Senaste status</div><div className="stat-value" style={{ fontSize: "1.35rem" }}>{latestStatus}</div></div></section>
       <section className="panel">
-        <div className="panel-heading"><div><h2>Kommunurval</h2><p className="panel-note">Kör alla nu söker i samtliga aktiverade kommuner. Klicka på en rubrik för att sortera och använd fälten under rubrikerna för att filtrera. {visibleMunicipalities.length} av {municipalities.length} kommuner visas.</p></div><button className="button button-primary" onClick={save}>Spara ändringar</button></div>
+        <div className="panel-heading"><div><h2>Kommunurval</h2><p className="panel-note">Kör alla nu söker i samtliga aktiverade kommuner. Klicka på en rubrik för att sortera och använd fälten under rubrikerna för att filtrera. {visibleMunicipalities.length} av {municipalities.length} kommuner visas.</p></div><button className="button button-primary button-with-spinner" disabled={saving} aria-busy={saving} onClick={save}>{saving && <LoadingSpinner />}<span>{saving ? "Sparar…" : "Spara ändringar"}</span></button></div>
         <div className="table-wrap"><table><thead><tr>
           <th aria-sort={sortKey === "name" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("name")}>Kommun <span aria-hidden="true">{sortIndicator("name")}</span></button><input aria-label="Filtrera på kommunnamn" style={columnFilterStyle} value={nameFilter} onChange={(event) => setNameFilter(event.target.value)} placeholder="Filtrera…" /></th>
           <th aria-sort={sortKey === "county" ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}><button type="button" style={sortableHeaderStyle} onClick={() => sortMunicipalities("county")}>Län <span aria-hidden="true">{sortIndicator("county")}</span></button><select aria-label="Filtrera på län" style={columnFilterStyle} value={countyFilter} onChange={(event) => setCountyFilter(event.target.value)}><option value="all">Alla län</option>{counties.map((county) => <option key={county} value={county}>{county}</option>)}</select></th>
@@ -139,6 +181,7 @@ export function DashboardClient({ initialEmail, initialInterval, initialMunicipa
           <th><span className="sr-only">Detaljer</span></th>
         </tr></thead><tbody>{visibleMunicipalities.length === 0 ? <tr><td colSpan={6}><div className="empty">Inga kommuner matchar filtren.</div></td></tr> : visibleMunicipalities.map((municipality) => <tr className="municipality-row" key={municipality.id}><td className="municipality-name"><Link className="municipality-link" href={`/municipalities/${municipality.id}`}>{municipality.name}</Link></td><td>{municipality.county}</td><td><button disabled={!municipality.automated} aria-label={municipality.automated ? `${municipality.enabled ? "Inaktivera" : "Aktivera"} ${municipality.name}` : `${municipality.name} saknar automatisk källa`} className={`toggle ${municipality.enabled ? "active" : ""}`} onClick={() => toggle(municipality.id)}><span /></button></td><td><select disabled={!municipality.automated} className="select" value={municipality.intervalDays} onChange={(event) => setMunicipalities((items) => items.map((item) => item.id === municipality.id ? { ...item, intervalDays: Number(event.target.value) } : item))}>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></td><td><span className="status"><span className={`status-dot ${municipality.enabled ? "good" : ""}`} />{municipality.status}</span></td><td className="row-action-cell"><Link className="row-link" aria-label={`Öppna ${municipality.name}`} href={`/municipalities/${municipality.id}`}>Öppna <span aria-hidden="true">→</span></Link></td></tr>)}</tbody></table></div>
       </section>
+      <section className="panel"><div className="panel-heading"><div><h2>Sökord</h2><p className="panel-note">Lägg till separata ord eller fraser som ska användas när källorna screenas. Träffarna sparas med det sökord som gav utslag och kan filtreras i resultatlistan.</p></div></div><KeywordEditor keywords={keywords} onChange={setKeywords} /></section>
       <section className="panel"><div className="panel-heading"><div><h2>Notifiering</h2><p className="panel-note">Ett samlingsmejl skickas när en körning hittar nya tydliga träffar.</p></div><span className="status" role="status" aria-live="polite">{message}</span></div><div className="settings-grid"><div className="field"><label htmlFor="email">Mottagaradress</label><input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="du@example.se" /></div><div className="field"><label htmlFor="default-interval">Standardintervall</label><select id="default-interval" className="select" value={defaultInterval} onChange={(event) => setDefaultInterval(Number(event.target.value))}>{INTERVAL_OPTIONS.map((days) => <option key={days} value={days}>{days} dagar</option>)}</select></div></div></section>
     </>
   );

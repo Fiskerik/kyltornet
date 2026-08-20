@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordLocations, records } from "@kyltornet/db";
+import { categories, ensureDatabaseReady, municipalities, recordCategories, recordDocuments, recordKeywords, recordLocations, records, searchKeywords } from "@kyltornet/db";
 import { caseStatusRank } from "./display";
 
 export type RecordListItem = {
@@ -14,10 +14,12 @@ export type RecordListItem = {
   confidence: string;
   documentCount: number;
   categoryIds: string[];
+  keywordIds: string[];
   operationalStatus: string | null;
 };
 
 export type CategoryItem = { id: string; name: string; isSystem: boolean };
+export type KeywordItem = { id: string; keyword: string; enabled: boolean };
 
 export async function loadRecordList(options: { municipalityId?: string; archived?: boolean } = {}) {
   const db = await ensureDatabaseReady();
@@ -29,13 +31,17 @@ export async function loadRecordList(options: { municipalityId?: string; archive
     .leftJoin(recordLocations, eq(recordLocations.recordId, records.id))
     .where(where);
   const ids = rows.map(({ record }) => record.id);
-  const [categoryRows, assignments, documents] = await Promise.all([
+  const [categoryRows, categoryAssignments, keywordRows, keywordAssignments, documents] = await Promise.all([
     db.select().from(categories).orderBy(asc(categories.name)),
     ids.length ? db.select().from(recordCategories).where(inArray(recordCategories.recordId, ids)) : [],
+    db.select().from(searchKeywords).orderBy(asc(searchKeywords.keyword)),
+    ids.length ? db.select().from(recordKeywords).where(inArray(recordKeywords.recordId, ids)) : [],
     ids.length ? db.select({ recordId: recordDocuments.recordId }).from(recordDocuments).where(inArray(recordDocuments.recordId, ids)) : []
   ]);
   const categoryMap = new Map<string, string[]>();
-  for (const assignment of assignments) categoryMap.set(assignment.recordId, [...(categoryMap.get(assignment.recordId) ?? []), assignment.categoryId]);
+  for (const assignment of categoryAssignments) categoryMap.set(assignment.recordId, [...(categoryMap.get(assignment.recordId) ?? []), assignment.categoryId]);
+  const keywordMap = new Map<string, string[]>();
+  for (const assignment of keywordAssignments) keywordMap.set(assignment.recordId, [...(keywordMap.get(assignment.recordId) ?? []), assignment.keywordId]);
   const documentMap = new Map<string, number>();
   for (const document of documents) documentMap.set(document.recordId, (documentMap.get(document.recordId) ?? 0) + 1);
   const result: RecordListItem[] = rows.map(({ record, municipality, location }) => ({
@@ -50,8 +56,13 @@ export async function loadRecordList(options: { municipalityId?: string; archive
     confidence: record.confidence,
     documentCount: documentMap.get(record.id) ?? 0,
     categoryIds: categoryMap.get(record.id) ?? [],
+    keywordIds: keywordMap.get(record.id) ?? [],
     operationalStatus: location?.operationalStatus ?? null
   }));
   result.sort((left, right) => caseStatusRank(left.status) - caseStatusRank(right.status) || (right.registeredDate ?? "").localeCompare(left.registeredDate ?? ""));
-  return { rows: result, categories: categoryRows.map(({ id, name, isSystem }) => ({ id, name, isSystem })) };
+  return {
+    rows: result,
+    categories: categoryRows.map(({ id, name, isSystem }) => ({ id, name, isSystem })),
+    keywords: keywordRows.map(({ id, keyword, enabled }) => ({ id, keyword, enabled }))
+  };
 }
