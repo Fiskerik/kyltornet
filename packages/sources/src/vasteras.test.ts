@@ -3,6 +3,30 @@ import fixture from "./fixtures/vasteras.json";
 import { collectVasterasRecords } from "./vasteras";
 
 describe("collectVasterasRecords", () => {
+  it("keeps a custom keyword hit and forwards its query to the diary", async () => {
+    const searches: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const request = JSON.parse(String(init?.body)) as { method: string; params: Record<string, unknown> };
+      if (request.method.endsWith(":Test")) return Response.json({ session_id: "session" });
+      if (request.method.endsWith(":Search")) {
+        searches.push(String(request.params.text));
+        return Response.json({ result: { result: JSON.stringify(fixture.search) } });
+      }
+      if (request.method.endsWith(":ReadItems")) return Response.json({ result: { result: JSON.stringify(fixture.search.items) } });
+      return Response.json({ result: { result: JSON.stringify(fixture.details) } });
+    });
+
+    const records = await collectVasterasRecords("https://example.test", {
+      from: "2026-08-20",
+      to: "2026-08-20",
+      runId: "custom-keyword",
+      keywords: [{ id: "keyword-koldmedia", keyword: "köldmedia", queries: ["köldmedia"] }]
+    }, fetchMock);
+
+    expect(searches).toEqual(["köldmedia"]);
+    expect(records[0]?.matchedKeywordIds).toEqual(["keyword-koldmedia"]);
+  });
+
   it("opens a Ciceron session, searches MOKN documents and keeps two documents in one case separate", async () => {
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {

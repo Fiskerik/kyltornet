@@ -4,7 +4,7 @@ import { seedDatabase } from "./seed";
 import { appSchemaState } from "./schema";
 
 // Bump this whenever schemaStatements or seed behavior requires a new production bootstrap.
-const CURRENT_SCHEMA_VERSION = 5;
+const CURRENT_SCHEMA_VERSION = 6;
 const schemaStateStatement = `CREATE TABLE IF NOT EXISTS app_schema_state (id integer PRIMARY KEY DEFAULT 1, version integer NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`;
 
 const schemaStatements = [
@@ -15,7 +15,8 @@ const schemaStatements = [
   `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS result_preferences jsonb`,
   `CREATE TABLE IF NOT EXISTS municipalities (id text PRIMARY KEY, name text NOT NULL, county text NOT NULL DEFAULT 'Stockholms län', created_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS sources (id text PRIMARY KEY, municipality_id text NOT NULL REFERENCES municipalities(id), kind text NOT NULL, base_url text, enabled boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())`,
-  `CREATE TABLE IF NOT EXISTS watches (id text PRIMARY KEY, source_id text NOT NULL UNIQUE REFERENCES sources(id), enabled boolean NOT NULL DEFAULT false, interval_days integer NOT NULL DEFAULT 7, next_run_at timestamptz, baseline_completed_at timestamptz, consecutive_failures integer NOT NULL DEFAULT 0, last_success_at timestamptz, last_error text, updated_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS watches (id text PRIMARY KEY, source_id text NOT NULL UNIQUE REFERENCES sources(id), enabled boolean NOT NULL DEFAULT false, interval_days integer NOT NULL DEFAULT 7, next_run_at timestamptz, baseline_completed_at timestamptz, keyword_backfill_completed_at timestamptz, consecutive_failures integer NOT NULL DEFAULT 0, last_success_at timestamptz, last_error text, updated_at timestamptz NOT NULL DEFAULT now())`,
+  `ALTER TABLE watches ADD COLUMN IF NOT EXISTS keyword_backfill_completed_at timestamptz`,
   `CREATE TABLE IF NOT EXISTS run_requests (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text REFERENCES sources(id), requested_at timestamptz NOT NULL DEFAULT now(), status text NOT NULL DEFAULT 'pending')`,
   `CREATE TABLE IF NOT EXISTS scanner_leases (source_id text PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE, owner_id uuid NOT NULL, locked_until timestamptz NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS scan_runs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), batch_key text NOT NULL, source_id text NOT NULL REFERENCES sources(id), mode text NOT NULL, status text NOT NULL DEFAULT 'running', from_date date NOT NULL, to_date date NOT NULL, discovered_count integer NOT NULL DEFAULT 0, new_count integer NOT NULL DEFAULT 0, error_message text, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz, UNIQUE(batch_key, source_id))`,

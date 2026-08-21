@@ -2,6 +2,7 @@ import type { NormalizedRecord, RunMode } from "@kyltornet/core";
 
 export type NotificationDecisionInput = {
   mode: RunMode;
+  suppressNotifications?: boolean;
   isNewRecord: boolean;
   contentChanged: boolean;
   hasConfiguredKeywordMatch?: boolean;
@@ -17,7 +18,7 @@ export type NotificationDecisionInput = {
  * record remain silent in the MVP.
  */
 export function shouldNotifyRecord(input: NotificationDecisionInput): boolean {
-  if (input.mode === "baseline") return false;
+  if (input.mode === "baseline" || input.suppressNotifications) return false;
   if (!input.isNewRecord) return false;
   if (input.contentChanged) return false;
   return input.record.confidence === "high" || input.hasConfiguredKeywordMatch === true;

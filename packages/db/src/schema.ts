@@ -99,6 +99,7 @@ export const watches = pgTable(
     intervalDays: integer("interval_days").notNull().default(7),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
     baselineCompletedAt: timestamp("baseline_completed_at", { withTimezone: true }),
+    keywordBackfillCompletedAt: timestamp("keyword_backfill_completed_at", { withTimezone: true }),
     consecutiveFailures: integer("consecutive_failures").notNull().default(0),
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
     lastError: text("last_error"),

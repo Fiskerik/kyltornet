@@ -159,7 +159,7 @@ function itemsFrom(value: unknown): SearchItem[] {
   if (Array.isArray(decoded)) return decoded.filter((item): item is SearchItem => Boolean(item && typeof item === "object"));
   if (!decoded || typeof decoded !== "object") return [];
   const object = decoded as JsonObject;
-  for (const key of ["items", "rows", "objects", "cases", "deeds", "documents", "data"]) {
+  for (const key of ["items", "results", "rows", "objects", "cases", "deeds", "documents", "data"]) {
     if (Array.isArray(object[key])) return itemsFrom(object[key]);
   }
   return [];
@@ -170,7 +170,7 @@ function hitCount(value: unknown): number | null {
   if (typeof decoded === "number") return decoded;
   if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) return null;
   const object = decoded as JsonObject;
-  for (const key of ["hits", "total", "total_hits", "totalHits", "count", "numberOfResults"]) {
+  for (const key of ["hits", "total", "total_hits", "totalHits", "count", "result_count", "resultCount", "numberOfResults"]) {
     const number = Number(object[key]);
     if (Number.isFinite(number)) return number;
   }

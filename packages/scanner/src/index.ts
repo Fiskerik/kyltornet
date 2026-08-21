@@ -47,12 +47,20 @@ export type ScannerResult = {
   notificationWarning: string | null;
 };
 
-function windowFor(watch: typeof watches.$inferSelect, baselineStart: string, manual: boolean, now: Date) {
+function windowFor(
+  watch: typeof watches.$inferSelect,
+  baselineStart: string,
+  manual: boolean,
+  now: Date,
+  keywordBackfillRequired = false
+) {
   const to = formatDate(now);
   const isBaseline = !watch.baselineCompletedAt;
-  const from = isBaseline ? baselineStart : formatDate(subtractDays(now, Number(process.env.WORKER_LOOKBACK_DAYS ?? 14)));
+  const from = isBaseline || keywordBackfillRequired
+    ? baselineStart
+    : formatDate(subtractDays(now, Number(process.env.WORKER_LOOKBACK_DAYS ?? 14)));
   const mode: RunMode = isBaseline ? "baseline" : manual ? "manual" : "scheduled";
-  return { from, to, mode, isBaseline };
+  return { from, to, mode, isBaseline, isKeywordBackfill: keywordBackfillRequired && !isBaseline };
 }
 
 async function collect(source: typeof sources.$inferSelect, input: { from: string; to: string; runId: string; keywords: SearchKeywordInput[] }): Promise<NormalizedRecord[]> {
@@ -250,7 +258,15 @@ export async function runScanner(): Promise<ScannerResult> {
       blockedSourceIds.add(candidate.source.id);
       continue;
     }
-    const window = windowFor(candidate.watch, settings.baselineStart, manual, now);
+    const keywordBackfillRequired = customKeywordIds.size > 0 && (
+      !candidate.watch.keywordBackfillCompletedAt
+      || activeKeywordRows.some(({ id, normalizedKeyword, updatedAt }) =>
+        normalizedKeyword !== "kyltorn"
+        && customKeywordIds.has(id)
+        && updatedAt > candidate.watch.keywordBackfillCompletedAt!
+      )
+    );
+    const window = windowFor(candidate.watch, settings.baselineStart, manual, now, keywordBackfillRequired);
     let scanRunId: string | undefined;
     try {
       const run = (await db.insert(scanRuns).values({
@@ -333,6 +349,7 @@ export async function runScanner(): Promise<ScannerResult> {
         }
         if (stored && shouldNotifyRecord({
           mode: window.mode,
+          suppressNotifications: window.isKeywordBackfill,
           isNewRecord,
           contentChanged,
           record: normalized,
@@ -400,6 +417,7 @@ export async function runScanner(): Promise<ScannerResult> {
       }).where(eq(scanRuns.id, run.id));
       await db.update(watches).set({
         baselineCompletedAt: window.isBaseline ? now : candidate.watch.baselineCompletedAt,
+        keywordBackfillCompletedAt: now,
         nextRunAt: new Date(now.valueOf() + candidate.watch.intervalDays * 86_400_000),
         consecutiveFailures: 0,
         lastSuccessAt: now,

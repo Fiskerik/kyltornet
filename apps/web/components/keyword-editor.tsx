@@ -48,7 +48,7 @@ export function KeywordEditor({ keywords, onChange, disabled = false }: { keywor
         <input aria-label="Nytt sökord" disabled={disabled} value={draft} onChange={(event) => { setDraft(event.target.value); setError(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addKeyword(); } }} placeholder="Lägg till separat sökord…" style={{ flex: "1 1 18rem" }} />
         <button className="button button-secondary button-with-spinner" type="button" disabled={disabled} onClick={addKeyword}>{disabled ? "Sparar…" : "Lägg till"}</button>
       </div>
-      <p className="panel-note" style={{ marginTop: ".6rem" }}>Varje sökord söks separat i aktiverade källor. Standardsökordet kyltorn är obligatoriskt. Nya sökord används från nästa körning. {keywords.length}/20 aktiva.</p>
+      <p className="panel-note" style={{ marginTop: ".6rem" }}>Varje sökord söks separat i aktiverade källor. Standardsökordet kyltorn är obligatoriskt. När du lägger till ett sökord gör nästa körning en tyst historisk komplettering, så äldre träffar kan komma med utan att ett mejl skickas för dem. {keywords.length}/20 aktiva.</p>
       {error ? <p role="alert" style={{ color: "var(--danger, #b42318)", marginTop: ".5rem" }}>{error}</p> : null}
     </div>
   );

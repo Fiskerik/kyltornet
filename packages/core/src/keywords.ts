@@ -17,12 +17,16 @@ export function resolveSearchKeywords(input?: SearchKeywordInput[]): ResolvedSea
   for (const item of source) {
     const id = item.id.trim();
     const keyword = item.keyword.trim();
-    const configuredQueries = (item.queries ?? []).map((query) => query.trim()).filter(Boolean);
+    const configuredQueries = (item.queries ?? [])
+      .map((query) => query.trim())
+      .filter(Boolean)
+      .map((query) => query.endsWith("*") ? query.slice(0, -1).trim() : query)
+      .filter(Boolean);
     const queries = configuredQueries.length
       ? configuredQueries
       : keyword.toLocaleLowerCase("sv-SE") === "kyltorn"
         ? DEFAULT_SEARCH_KEYWORD.queries
-        : [keyword];
+        : [keyword.endsWith("*") ? keyword.slice(0, -1).trim() : keyword];
     if (!id || !keyword || !queries.length || seen.has(id)) continue;
     seen.add(id);
     result.push({ id, keyword, queries: [...new Set(queries)] });

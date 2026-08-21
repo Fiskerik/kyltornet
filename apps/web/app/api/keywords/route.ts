@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { asc, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, searchKeywords } from "@kyltornet/db";
 import { hasSession } from "../../../lib/auth";
@@ -61,24 +61,29 @@ export async function PUT(request: Request) {
   try {
     const db = await ensureDatabaseReady();
     const now = new Date();
-    const writes = [
-      db
-        .update(searchKeywords)
-        .set({ enabled: false, updatedAt: now })
-        .where(and(ne(searchKeywords.normalizedKeyword, "kyltorn"), eq(searchKeywords.enabled, true))),
-      ...parsed.values.map((item) =>
-        db.insert(searchKeywords).values({
-          keyword: item.keyword,
-          normalizedKeyword: item.normalizedKeyword,
-          enabled: true,
-          updatedAt: now
-        }).onConflictDoUpdate({
-          target: searchKeywords.normalizedKeyword,
-          set: { keyword: item.keyword, enabled: true, updatedAt: now }
-        })
-      )
-    ];
-    await db.batch([writes[0]!, ...writes.slice(1)]);
+    const existing = await db.select().from(searchKeywords);
+    const desired = new Map(parsed.values.map((item) => [item.normalizedKeyword, item]));
+    const writes = [];
+    const removable = existing
+      .filter((item) => item.normalizedKeyword !== "kyltorn" && item.enabled && !desired.has(item.normalizedKeyword))
+      .map((item) => item.normalizedKeyword);
+    if (removable.length) {
+      writes.push(db.update(searchKeywords).set({ enabled: false, updatedAt: now }).where(inArray(searchKeywords.normalizedKeyword, removable)));
+    }
+    for (const item of parsed.values) {
+      const current = existing.find((candidate) => candidate.normalizedKeyword === item.normalizedKeyword);
+      if (current?.enabled && current.keyword === item.keyword) continue;
+      writes.push(db.insert(searchKeywords).values({
+        keyword: item.keyword,
+        normalizedKeyword: item.normalizedKeyword,
+        enabled: true,
+        updatedAt: now
+      }).onConflictDoUpdate({
+        target: searchKeywords.normalizedKeyword,
+        set: { keyword: item.keyword, enabled: true, updatedAt: now }
+      }));
+    }
+    if (writes.length) await db.batch([writes[0]!, ...writes.slice(1)]);
 
     const keywords = await listKeywords();
     return NextResponse.json({ ok: true, keywords, activeKeywords: keywords.filter((keyword) => keyword.enabled) });

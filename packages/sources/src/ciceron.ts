@@ -73,6 +73,15 @@ function payloadObject(value: unknown): JsonObject | null {
   return object(current);
 }
 
+function resultItems(value: unknown): CiceronResultItem[] {
+  const payload = payloadObject(value);
+  if (!payload) return [];
+  for (const key of ["results", "items", "rows", "objects", "cases", "documents"]) {
+    if (Array.isArray(payload[key])) return payload[key].filter((item): item is CiceronResultItem => Boolean(item && typeof item === "object"));
+  }
+  return [];
+}
+
 function dateWindows(from: string, to: string): Array<{ from: string; to: string }> {
   const result: Array<{ from: string; to: string }> = [];
   let cursor = new Date(`${from}T00:00:00Z`);
@@ -250,7 +259,7 @@ async function searchWindow(
       offset,
       limit: Math.min(PAGE_SIZE, hits - offset)
     }));
-    const page = Array.isArray(response?.results) ? response.results as CiceronResultItem[] : [];
+    const page = resultItems(response);
     rows.push(...page);
   }
   if (rows.length !== hits) throw new Error(`Ciceron-diariet uppgav ${hits} träffar men returnerade ${rows.length}`);
