@@ -14,8 +14,8 @@ import { getMunicipalitySourceInfo } from "../../../lib/municipality-source-info
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Kommunens ärenden | Kyltornet",
-  description: "Hittade kyltornsärenden för vald kommun.",
+  title: "Källans ärenden | Kyltornet",
+  description: "Hittade kyltornsärenden för vald kommun eller myndighet.",
   robots: { index: false, follow: false }
 };
 
@@ -45,7 +45,7 @@ export default async function MunicipalityPage({ params }: PageProps) {
   const databaseConfigured = Boolean(process.env.DATABASE_URL);
   const result = await loadMunicipality(municipalityId);
   if (!result.ok) {
-    return <AdminShell backHref="/" backLabel="Alla kommuner"><DatabaseNotice configured={databaseConfigured} message={databaseConfigured && result.error instanceof Error ? result.error.message : undefined} /></AdminShell>;
+    return <AdminShell backHref="/" backLabel="Alla bevakningar"><DatabaseNotice configured={databaseConfigured} message={databaseConfigured && result.error instanceof Error ? result.error.message : undefined} /></AdminShell>;
   }
   if (!result.municipality) notFound();
 
@@ -58,12 +58,12 @@ export default async function MunicipalityPage({ params }: PageProps) {
   const highConfidenceCount = recordData.rows.filter((record) => record.confidence === "high").length;
 
   return (
-    <AdminShell activeTab="selection" backHref="/" backLabel="Alla kommuner">
+    <AdminShell activeTab="selection" backHref="/" backLabel="Alla bevakningar">
         <div className="detail-hero">
           <div>
-            <p className="eyebrow">{municipality.county} · kommunvy</p>
+            <p className="eyebrow">{municipality.county} · källvy</p>
             <h1>{municipality.name}</h1>
-            <p className="lede">Alla kyltornsrelaterade poster som hittats i kommunens verifierade publika källor.</p>
+            <p className="lede">Alla kyltornsrelaterade poster som hittats i källans verifierade publika material.</p>
           </div>
           <div className="municipality-actions">{automated && source?.source.enabled && <RunSourceButton sourceId={source.source.id} />}<div className="source-summary">
             <span className={`status-dot ${automated && source?.source.enabled ? "good" : ""}`} />

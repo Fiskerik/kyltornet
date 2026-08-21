@@ -9,13 +9,13 @@ Bevakning av nya synliga kyltornsposter i kommunala webbdiarier.
 3. Kör `pnpm db:migrate` och `pnpm db:seed` om du vill initiera databasen i förväg. Webbappen gör annars detta säkert vid första databasanropet.
 4. Kör `pnpm dev` och öppna `http://localhost:3000`.
 
-Kyltornet innehåller nu 35 kommuner i tio län: Stockholms läns 26 kommuner samt Borås, Eskilstuna, Gävle, Halmstad, Luleå, Norrköping, Umeå, Uppsala och Västerås. Stockholms län visas som en sammanfattningsrad som kan fällas ut till de 26 kommunerna. Kontrollpanelen kan filtreras per län.
+Kyltornet innehåller nu 48 bevakningsmål i 15 län/nationella områden: Stockholms läns 26 kommuner samt regionala kompletteringskällor, Borås, Eskilstuna, Gävle, Göteborg, Halmstad, Helsingborg, Jönköping, Linköping, Luleå, Malmö, Mölndal, Norrköping, Örebro, Staffanstorp, Sunne, Umeå, Uppsala och Västerås. Stockholms län visas som en sammanfattningsrad som kan fällas ut till de 26 kommunerna. Kontrollpanelen kan filtreras per län och skiljer tydligt på automatiska och manuella källor.
 
 Stockholm, Solna, Huddinge, Värmdö, Södertälje, Borås, Eskilstuna, Halmstad, Norrköping och Västerås använder verifierade publika HTTP-/JSON-flöden och behöver därför inte Playwright eller ScraperAPI. Gävle, Luleå, Umeå och Uppsala ligger kvar som manuella källor eftersom deras publika sökningar inte ger en verifierad komplett miljödiariehämtning.
 
 De automatiska källorna har uttryckliga begränsningar i kommunvyn. Exempelvis bevakar Eskilstuna endast publicerade handlingar från de senaste 62 dagarna, Halmstads publika sökning omfattar fem år, Norrköpings publika diarium saknar garanterad täckning av bygg- och miljökontorets verksamhet och Västerås e-diarium är under uppbyggnad. En lyckad körning ska därför tolkas som lyckad hämtning av den publika källan — inte som ett komplett myndighetsregister.
 
-Region Gävleborg, Region Uppsala och Länsstyrelsernas gemensamma diarium är användbara kompletterande källor men är inte primärkällor för kommunala kyltornsanmälningar. De kopplas därför inte felaktigt till en enskild kommun i denna version. Playwright finns kvar i worker-paketet för framtida källor där en riktig webbläsare krävs.
+Region Gävleborg, Region Uppsala, Göteborgs Stad, Mölndal, Staffanstorp, Forshaga, Sunne, Malmö, Linköping, Örebro, Helsingborg, Jönköping och Länsstyrelsernas gemensamma diarium visas som manuella eller kompletterande bevakningsmål. De körs inte automatiskt förrän en komplett och verifierad miljödiarieadapter finns; detaljsidan länkar i stället till den officiella källan och registratorskontakt där sådan finns. Playwright finns kvar i worker-paketet för framtida källor där en riktig webbläsare krävs.
 
 ## Vercel
 

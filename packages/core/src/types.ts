@@ -103,8 +103,30 @@ export const NATIONAL_EXPANSION_MUNICIPALITIES: MunicipalitySeed[] = [
   { id: "umea", name: "Umeå", county: "Västerbottens län" }
 ];
 
+/**
+ * Additional public-diary targets. Some are regions or a national authority
+ * rather than municipalities, but they are represented as first-class watch
+ * targets so their coverage and manual request links are visible in the UI.
+ */
+export const ADDITIONAL_DIARY_TARGETS: MunicipalitySeed[] = [
+  { id: "region-gavleborg", name: "Region Gävleborg", county: "Gävleborgs län" },
+  { id: "region-uppsala", name: "Region Uppsala", county: "Uppsala län" },
+  { id: "goteborg", name: "Göteborgs Stad", county: "Västra Götalands län" },
+  { id: "molndal", name: "Mölndal", county: "Västra Götalands län" },
+  { id: "staffanstorp", name: "Staffanstorp", county: "Skåne län" },
+  { id: "forshaga", name: "Forshaga", county: "Värmlands län" },
+  { id: "sunne", name: "Sunne", county: "Värmlands län" },
+  { id: "malmo", name: "Malmö", county: "Skåne län" },
+  { id: "linkoping", name: "Linköping", county: "Östergötlands län" },
+  { id: "orebro", name: "Örebro", county: "Örebro län" },
+  { id: "helsingborg", name: "Helsingborg", county: "Skåne län" },
+  { id: "jonkoping", name: "Jönköping", county: "Jönköpings län" },
+  { id: "lansstyrelserna", name: "Länsstyrelsernas gemensamma diarium", county: "Nationell källa" }
+];
+
 export const MONITORED_MUNICIPALITIES: MunicipalitySeed[] = [
   ...STOCKHOLM_COUNTY_MUNICIPALITIES,
   ...CENTRAL_SWEDEN_EXPANSION_MUNICIPALITIES,
-  ...NATIONAL_EXPANSION_MUNICIPALITIES
+  ...NATIONAL_EXPANSION_MUNICIPALITIES,
+  ...ADDITIONAL_DIARY_TARGETS
 ];

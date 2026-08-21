@@ -4,7 +4,7 @@ import { seedDatabase } from "./seed";
 import { appSchemaState } from "./schema";
 
 // Bump this whenever schemaStatements or seed behavior requires a new production bootstrap.
-const CURRENT_SCHEMA_VERSION = 6;
+const CURRENT_SCHEMA_VERSION = 7;
 const schemaStateStatement = `CREATE TABLE IF NOT EXISTS app_schema_state (id integer PRIMARY KEY DEFAULT 1, version integer NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`;
 
 const schemaStatements = [

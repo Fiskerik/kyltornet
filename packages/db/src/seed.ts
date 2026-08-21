@@ -32,7 +32,20 @@ export async function seedDatabase(db: Database = createDb()) {
     const unsupportedBaseUrl = {
       gavle: "https://webbdiariet.gavle.se/",
       lulea: "https://evolutioninternet.lulea.se/SearchCase.aspx",
-      umea: "https://umea.opengov.360online.com/"
+      umea: "https://umea.opengov.360online.com/",
+      "region-gavleborg": "https://www.regiongavleborg.se/politik/allmanna-handlingar/webbdiarium/",
+      "region-uppsala": "https://regionuppsala.se/politik-och-paverkan/handlingar/diarium/",
+      goteborg: "https://goteborg.se/wps/portal?uri=gbglnk%3Agbg.page.8cffa423-ba53-4ae0-af95-44c254fcb7df",
+      molndal: "https://www.molndal.se/kommun-och-politik/insyn-och-paverkan/diarium",
+      staffanstorp: "https://staffanstorp.se/kommun-och-politik/diarium-och-arkiv/webbdiarium/",
+      forshaga: "https://www.forshaga.se/kommunochpolitik/diariumarkivochsekretess/webbdiarium.4.3300aa9d1919743136a4dd80.html",
+      sunne: "https://www.sunne.se/kommun/kommun-och-politik/diarium-arkiv-och-sekretess/hur-kan-du-anvanda-diariet/",
+      malmo: "https://malmo.se/Om-Malmo-stad/Arenden-och-handlingar.html",
+      linkoping: "https://www.linkoping.se/kommun-och-politik/kommunens-organisation/kommunfullmaktige",
+      orebro: "https://www.orebro.se/kommun-och-politik/diarium-och-allmanna-handlingar.html",
+      helsingborg: "https://helsingborg.se/kommun-och-politik/insyn-och-dialog/diarium/",
+      jonkoping: "https://www.jonkoping.se/kommun--politik/arkiv-och-allmanna-handlingar/allmanna-offentliga-handlingar",
+      lansstyrelserna: "https://diarium.lansstyrelsen.se/"
     }[municipality.id];
     const sourceId = supported?.id ?? `manual-${municipality.id}`;
     return {

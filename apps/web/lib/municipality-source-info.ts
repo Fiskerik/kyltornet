@@ -21,6 +21,158 @@ export type MunicipalitySourceInfo = {
  * automated kyltorn adapter. The UI must make that distinction explicit.
  */
 export const MUNICIPALITY_SOURCE_INFO: Record<string, MunicipalitySourceInfo> = {
+  "region-gavleborg": {
+    mode: "manual",
+    modeLabel: "Manuell · regional kompletteringskälla",
+    officialUrl: "https://www.regiongavleborg.se/politik/allmanna-handlingar/webbdiarium/",
+    officialLabel: "Region Gävleborg – webbdiarium",
+    coverage: "Regionens webbdiarium visar registrerade ärenden, skrivelser och beslut sedan 2012.",
+    limitations: [
+      "Det är en regional källa och inte ett kommunalt register över kyltornsanmälningar.",
+      "Dokument visas inte direkt i webbdiariet och behöver begäras från regionens diarium."
+    ],
+    contact: { label: "Region Gävleborgs diarium", email: "rg@regiongavleborg.se" }
+  },
+  "region-uppsala": {
+    mode: "manual",
+    modeLabel: "Manuell · regional kompletteringskälla",
+    officialUrl: "https://regionuppsala.se/politik-och-paverkan/handlingar/diarium/",
+    officialLabel: "Region Uppsala – Public360-webbdiarium",
+    coverage: "Regionens webbdiarium visar ärenden och handlingar från de senaste sex månaderna.",
+    limitations: [
+      "Det är en regional källa och inte ett kommunalt register över kyltornsanmälningar.",
+      "Äldre eller saknade ärenden behöver begäras från registraturen."
+    ],
+    contact: { label: "Registraturen Region Uppsala", email: "begaran.handling@regionuppsala.se" }
+  },
+  goteborg: {
+    mode: "manual",
+    modeLabel: "Manuell · förvaltningsvisa diarier",
+    officialUrl: "https://goteborg.se/wps/portal?uri=gbglnk%3Agbg.page.8cffa423-ba53-4ae0-af95-44c254fcb7df",
+    officialLabel: "Göteborgs Stad – diarium och arkiv",
+    coverage: "Göteborgs Stad beskriver diarier hos respektive förvaltning och publicerar vissa nämndhandlingar öppet.",
+    limitations: [
+      "Det finns inget enda verifierat publikt miljödiarium för hela staden.",
+      "Miljöärenden behöver begäras från rätt förvaltnings registrator."
+    ],
+    contact: { label: "Stadsledningskontoret", email: "stadsledningskontoret@stadshuset.goteborg.se" }
+  },
+  molndal: {
+    mode: "manual",
+    modeLabel: "Manuell · miljönämnden saknas i webbdiariet",
+    officialUrl: "https://www.molndal.se/kommun-och-politik/insyn-och-paverkan/diarium",
+    officialLabel: "Mölndals stad – diarium",
+    coverage: "Mölndals webbdiarium visar publika ärenderubriker och kopplade handlingar för verksamheter som ingår.",
+    limitations: [
+      "Miljönämnden är uttryckligen undantagen från webbdiariet.",
+      "Kyltornsärenden måste därför begäras från kommunen."
+    ],
+    contact: { label: "Mölndals stad", email: "kontakt@molndal.se" }
+  },
+  staffanstorp: {
+    mode: "manual",
+    modeLabel: "Manuell · kommunstyrelsens diarium",
+    officialUrl: "https://staffanstorp.se/kommun-och-politik/diarium-och-arkiv/webbdiarium/",
+    officialLabel: "Staffanstorp – webbdiarium",
+    coverage: "Kommunstyrelsens diarium kan sökas från 2019 med ärenderubrik, ärendemening och datum.",
+    limitations: [
+      "Webbdiariet omfattar inte verifierat miljö- och byggdiarium.",
+      "Äldre eller förvaltningsspecifika ärenden behöver begäras manuellt."
+    ],
+    contact: { label: "Staffanstorps kommun", email: "kansli@staffanstorp.se" }
+  },
+  forshaga: {
+    mode: "manual",
+    modeLabel: "Manuell · begränsad nämndtäckning",
+    officialUrl: "https://www.forshaga.se/kommunochpolitik/diariumarkivochsekretess/webbdiarium.4.3300aa9d1919743136a4dd80.html",
+    officialLabel: "Forshaga – webbdiarium",
+    coverage: "Forshagas webbdiarium visar offentliga handlingar från oktober 2024 och framåt.",
+    limitations: [
+      "Den verifierade publika sökningen är främst kommunstyrelsens diarium.",
+      "Miljö- och byggärenden behöver verifieras eller begäras manuellt."
+    ],
+    contact: { label: "Forshaga kommun", email: "kommun@forshaga.se" }
+  },
+  sunne: {
+    mode: "manual",
+    modeLabel: "Manuell · ingen verifierad öppen sökning",
+    officialUrl: "https://www.sunne.se/kommun/kommun-och-politik/diarium-arkiv-och-sekretess/hur-kan-du-anvanda-diariet/",
+    officialLabel: "Sunne – så används diariet",
+    coverage: "Kommunen beskriver diarium och hur allmänna handlingar begärs ut.",
+    limitations: [
+      "Ingen verifierad publik fritextsökning för miljöärenden har aktiverats.",
+      "Begär kyltornsärenden från miljö- och byggfunktionen."
+    ],
+    contact: { label: "Kommunkansliet", email: "kommun@sunne.se" }
+  },
+  malmo: {
+    mode: "manual",
+    modeLabel: "Manuell · förvaltningsvisa diarier",
+    officialUrl: "https://malmo.se/Om-Malmo-stad/Arenden-och-handlingar.html",
+    officialLabel: "Malmö stad – ärenden och handlingar",
+    coverage: "Malmö publicerar nämndhandlingar och beskriver hur allmänna handlingar lämnas ut.",
+    limitations: [
+      "Miljöförvaltningens diarium är inte verifierat som ett öppet, komplett fritext-API.",
+      "Ärenden behöver därför begäras från rätt förvaltnings registrator."
+    ]
+  },
+  linkoping: {
+    mode: "manual",
+    modeLabel: "Manuell · Ciceron utan verifierad miljötäckning",
+    officialUrl: "https://www.linkoping.se/kommun-och-politik/kommunens-organisation/kommunfullmaktige",
+    officialLabel: "Linköping – kommunens digitala diarium",
+    coverage: "Linköping publicerar föredragningslistor, handlingar och protokoll i ett digitalt Ciceron-diarium.",
+    limitations: [
+      "Den öppna ytan är främst sammanträdeshandlingar och miljöförvaltningens täckning är inte verifierad.",
+      "Kyltornsärenden behöver begäras från kommunen tills en adapter verifierats."
+    ],
+    contact: { label: "Kommunens diarium", email: "kommunstyrelsensdiarium@linkoping.se" }
+  },
+  orebro: {
+    mode: "manual",
+    modeLabel: "Manuell · ingen verifierad öppen miljösökning",
+    officialUrl: "https://www.orebro.se/kommun--politik.html",
+    officialLabel: "Örebro kommun – kommun och politik",
+    coverage: "Kommunen publicerar protokoll och vissa sammanträdeshandlingar.",
+    limitations: [
+      "Ingen komplett publik fritextsökning för miljöförvaltningens diarium har verifierats.",
+      "Begär kyltornsärenden från registrator."
+    ]
+  },
+  helsingborg: {
+    mode: "manual",
+    modeLabel: "Manuell · två års publik historik",
+    officialUrl: "https://helsingborg.se/kommun-och-politik/kontakt-och-paverkan/diarium-handlingar-och-protokoll/",
+    officialLabel: "Helsingborg – diarier, handlingar och protokoll",
+    coverage: "Helsingborgs diarier visar publika ärenden och handlingar från de senaste två åren.",
+    limitations: [
+      "Diarierna är förvaltningsvisa och miljötäckningen är inte verifierad automatiskt.",
+      "Äldre eller saknade ärenden begärs från rätt registrator."
+    ]
+  },
+  jonkoping: {
+    mode: "manual",
+    modeLabel: "Manuell · förvaltningsvisa diarier",
+    officialUrl: "https://www.jonkoping.se/kommun--politik/arkiv-och-allmanna-handlingar/allmanna-offentliga-handlingar",
+    officialLabel: "Jönköping – allmänna offentliga handlingar",
+    coverage: "Jönköping beskriver förvaltningarnas diarier och hur allmänna handlingar kan begäras ut.",
+    limitations: [
+      "Det finns ingen verifierad komplett publik miljösökning för automatisk hämtning.",
+      "Begär kyltornsärenden från relevant förvaltnings registrator."
+    ],
+    contact: { label: "Kommunstyrelsens diarie", email: "kommunstyrelse@jonkoping.se" }
+  },
+  lansstyrelserna: {
+    mode: "manual",
+    modeLabel: "Manuell · nationell kompletteringskälla",
+    officialUrl: "https://diarium.lansstyrelsen.se/",
+    officialLabel: "Länsstyrelsernas gemensamma diarium",
+    coverage: "Det nationella diariet kan sökas på ärenderubrik, status, län och kommun och visar diarienummer samt handlingmetadata.",
+    limitations: [
+      "Det är en kompletteringskälla och inte kommunernas egna diarium.",
+      "Dokument visas inte direkt i webbdiariet och måste begäras från ansvarig länsstyrelse."
+    ]
+  },
   boras: {
     mode: "automatic",
     modeLabel: "Automatisk · offentlig metadata",
