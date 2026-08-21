@@ -30,9 +30,14 @@ export function caseStatusLabel(value: string | null | undefined) {
 }
 
 const registratorEmails: Record<string, string> = {
+  boras: "boras.stad@boras.se",
+  gavle: "gavle.kommun@gavle.se",
+  halmstad: "direkt@halmstad.se",
   stockholm: "miljoforvaltningen@stockholm.se",
   huddinge: "mbf@huddinge.se",
+  lulea: "Lulea.kommun@lulea.se",
   solna: "miljohalsoskyddsnamnden@solna.se",
+  umea: "umea.kommun@umea.se",
   varmdo: "varmdo.kommun@varmdo.se"
 };
 

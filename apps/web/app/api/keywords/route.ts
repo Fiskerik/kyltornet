@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, searchKeywords } from "@kyltornet/db";
 import { hasSession } from "../../../lib/auth";
@@ -61,11 +61,13 @@ export async function PUT(request: Request) {
   try {
     const db = await ensureDatabaseReady();
     const now = new Date();
-    await db.transaction(async (tx) => {
-      const existing = await tx.select().from(searchKeywords);
-      const desired = new Set(parsed.values!.map((item) => item.normalizedKeyword));
-      for (const item of parsed.values!) {
-        await tx.insert(searchKeywords).values({
+    const writes = [
+      db
+        .update(searchKeywords)
+        .set({ enabled: false, updatedAt: now })
+        .where(and(ne(searchKeywords.normalizedKeyword, "kyltorn"), eq(searchKeywords.enabled, true))),
+      ...parsed.values.map((item) =>
+        db.insert(searchKeywords).values({
           keyword: item.keyword,
           normalizedKeyword: item.normalizedKeyword,
           enabled: true,
@@ -73,14 +75,10 @@ export async function PUT(request: Request) {
         }).onConflictDoUpdate({
           target: searchKeywords.normalizedKeyword,
           set: { keyword: item.keyword, enabled: true, updatedAt: now }
-        });
-      }
-      for (const item of existing) {
-        if (item.normalizedKeyword !== "kyltorn" && item.enabled && !desired.has(item.normalizedKeyword)) {
-          await tx.update(searchKeywords).set({ enabled: false, updatedAt: now }).where(eq(searchKeywords.id, item.id));
-        }
-      }
-    });
+        })
+      )
+    ];
+    await db.batch([writes[0]!, ...writes.slice(1)]);
 
     const keywords = await listKeywords();
     return NextResponse.json({ ok: true, keywords, activeKeywords: keywords.filter((keyword) => keyword.enabled) });

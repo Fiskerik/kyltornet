@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { MONITORED_MUNICIPALITIES, STOCKHOLM_COUNTY_MUNICIPALITIES } from "./types";
+import { MONITORED_MUNICIPALITIES, NATIONAL_EXPANSION_MUNICIPALITIES, STOCKHOLM_COUNTY_MUNICIPALITIES } from "./types";
 
 describe("monitored municipalities", () => {
-  it("contains the 26 Stockholm municipalities plus five verified expansion municipalities without duplicate ids", () => {
+  it("contains Stockholm plus verified central and national expansion municipalities without duplicate ids", () => {
     expect(STOCKHOLM_COUNTY_MUNICIPALITIES).toHaveLength(26);
-    expect(MONITORED_MUNICIPALITIES).toHaveLength(31);
-    expect(new Set(MONITORED_MUNICIPALITIES.map((municipality) => municipality.id)).size).toBe(31);
-    expect(new Set(MONITORED_MUNICIPALITIES.map((municipality) => municipality.county)).size).toBe(6);
+    expect(NATIONAL_EXPANSION_MUNICIPALITIES.map(({ id }) => id)).toEqual(["boras", "halmstad", "lulea", "umea"]);
+    expect(MONITORED_MUNICIPALITIES).toHaveLength(35);
+    expect(new Set(MONITORED_MUNICIPALITIES.map((municipality) => municipality.id)).size).toBe(35);
+    expect(new Set(MONITORED_MUNICIPALITIES.map((municipality) => municipality.county)).size).toBe(10);
   });
 });

@@ -76,11 +76,9 @@ export async function PUT(request: Request) {
   try {
     const db = await ensureDatabaseReady();
     const now = new Date();
-    await db.transaction(async (tx) => {
-      await tx.insert(appSettings).values({ id: 1, resultPreferences: parsed.value, updatedAt: now }).onConflictDoUpdate({
-        target: appSettings.id,
-        set: { resultPreferences: parsed.value, updatedAt: now }
-      });
+    await db.insert(appSettings).values({ id: 1, resultPreferences: parsed.value, updatedAt: now }).onConflictDoUpdate({
+      target: appSettings.id,
+      set: { resultPreferences: parsed.value, updatedAt: now }
     });
     return NextResponse.json({ ok: true, resultPreferences: parsed.value });
   } catch (error) {

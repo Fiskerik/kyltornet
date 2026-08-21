@@ -4,17 +4,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CircleMarker, GeoJSON, MapContainer, Pane, Popup, TileLayer, useMap } from "react-leaflet";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
-import { geoJSON as createGeoJsonLayer, type Layer } from "leaflet";
+import { geoJSON as createGeoJsonLayer, latLngBounds, type Layer } from "leaflet";
 import type { CircleMarker as LeafletCircleMarker } from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { MONITORED_MUNICIPALITIES } from "@kyltornet/core";
 import type { MapRecord } from "./map-loader";
 import { caseStatusKind, caseStatusLabel } from "../lib/display";
 
 type BoundaryProperties = { id: string; name: string; color: string };
 type MunicipalityOption = readonly [id: string, name: string];
 
-const MONITORED_AREA_CENTER: [number, number] = [59.6, 17.05];
-const MONITORED_AREA_ZOOM = 7;
+// The bundled boundary layer covers Stockholm County and the first expansion
+// municipalities. National bounds keep the view useful for newer sources that
+// do not have imported boundary geometry yet.
+const MONITORED_AREA_CENTER: [number, number] = [61.1, 17.4];
+const MONITORED_AREA_ZOOM = 5;
+const NATIONAL_AREA_BOUNDS: [[number, number], [number, number]] = [[55.1, 10.5], [67.9, 24.7]];
 const markerColors = { active: "#178a57", ongoing: "#e5a50a", closed: "#64748b", unknown: "#c84242" } as const;
 
 function markerKind(record: MapRecord) {
@@ -44,7 +49,7 @@ function hasLocatedAddress(record: MapRecord): boolean {
     && Math.abs(record.longitude ?? 0) <= 180;
 }
 
-function MapViewport({ boundaries, selectedBoundary, resetToken }: { boundaries: FeatureCollection<Geometry, BoundaryProperties> | null; selectedBoundary: Feature<Geometry, BoundaryProperties> | null; resetToken: number }) {
+function MapViewport({ boundaries, selectedBoundary, selectedRecords, municipality, resetToken }: { boundaries: FeatureCollection<Geometry, BoundaryProperties> | null; selectedBoundary: Feature<Geometry, BoundaryProperties> | null; selectedRecords: LocatedMapRecord[]; municipality: string; resetToken: number }) {
   const map = useMap();
 
   useEffect(() => {
@@ -55,15 +60,28 @@ function MapViewport({ boundaries, selectedBoundary, resetToken }: { boundaries:
         return;
       }
     }
-    if (boundaries?.features.length) {
-      const bounds = createGeoJsonLayer(boundaries).getBounds();
+    // For a municipality without imported boundary geometry, use its located
+    // records. This keeps remote municipalities usable without inventing
+    // approximate boundary data.
+    if (municipality !== "all" && selectedRecords.length > 0) {
+      const bounds = latLngBounds(selectedRecords.map((record) => [record.latitude, record.longitude] as [number, number]));
       if (bounds.isValid()) {
-        map.fitBounds(bounds, { animate: true, maxZoom: 9, padding: [28, 28] });
+        map.fitBounds(bounds, { animate: true, maxZoom: 12, padding: [28, 28] });
         return;
       }
     }
+    // Start with all of Sweden, then extend with any loaded boundary and
+    // located record. The fixed envelope makes the whole monitored area
+    // visible even before every source has produced a record.
+    const bounds = latLngBounds(NATIONAL_AREA_BOUNDS);
+    for (const feature of boundaries?.features ?? []) bounds.extend(createGeoJsonLayer(feature).getBounds());
+    for (const record of selectedRecords) bounds.extend([record.latitude, record.longitude]);
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { animate: true, maxZoom: 7, padding: [28, 28] });
+      return;
+    }
     map.flyTo(MONITORED_AREA_CENTER, MONITORED_AREA_ZOOM, { animate: true, duration: 0.45 });
-  }, [boundaries, map, resetToken, selectedBoundary]);
+  }, [boundaries, map, municipality, resetToken, selectedBoundary, selectedRecords]);
 
   return null;
 }
@@ -143,6 +161,7 @@ export function MapClient({ records }: { records: MapRecord[] }) {
 
   const municipalities = useMemo<MunicipalityOption[]>(() => {
     const options = new Map<string, string>();
+    for (const municipality of MONITORED_MUNICIPALITIES) options.set(municipality.id, municipality.name);
     for (const feature of boundaries?.features ?? []) options.set(feature.properties.id, feature.properties.name);
     for (const record of records) options.set(record.municipalityId, record.municipalityName);
     return [...options.entries()].sort((left, right) => left[1].localeCompare(right[1], "sv"));
@@ -166,6 +185,7 @@ export function MapClient({ records }: { records: MapRecord[] }) {
   }), [selected]);
   const located = useMemo(() => selected.filter((record): record is LocatedMapRecord => hasLocatedAddress(record)), [selected]);
   const unlocated = useMemo(() => selected.filter((record) => !hasLocatedAddress(record)), [selected]);
+  const selectedLocated = useMemo(() => located.filter((record) => municipality === "all" || record.municipalityId === municipality), [located, municipality]);
 
   function resetCountyView() {
     setMunicipality("all");
@@ -220,8 +240,8 @@ export function MapClient({ records }: { records: MapRecord[] }) {
     </section>
     <section className="map-layout">
       <div className="map-frame">
-        <MapContainer center={MONITORED_AREA_CENTER} zoom={MONITORED_AREA_ZOOM} minZoom={6} scrollWheelZoom className="leaflet-map">
-          <MapViewport boundaries={boundaries} selectedBoundary={selectedBoundary} resetToken={resetToken} />
+        <MapContainer center={MONITORED_AREA_CENTER} zoom={MONITORED_AREA_ZOOM} minZoom={4} scrollWheelZoom className="leaflet-map">
+          <MapViewport boundaries={boundaries} selectedBoundary={selectedBoundary} selectedRecords={selectedLocated} municipality={municipality} resetToken={resetToken} />
           <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
           {boundaries && <Pane name="municipality-boundaries" style={{ zIndex: 350 }}>
             <GeoJSON
@@ -288,7 +308,7 @@ export function MapClient({ records }: { records: MapRecord[] }) {
           <summary>{unlocated.length} utan geokodad adress</summary>
           <ul>{unlocated.slice(0, 20).map((record) => <li key={record.id}><a href={`/records/${record.id}`}>{record.diaryNumber ?? record.title}</a></li>)}</ul>
         </details>}
-        <small>Kommungränser: SCB, CC0. Kartdata: OpenStreetMap. Adresser hämtas från kommunernas publicerade ärenden och geokodas till ungefärliga positioner.</small>
+        <small>Kommungränser: SCB, CC0 (för kommuner där geometri har importerats). Övriga kommuners geokodade ärenden visas ändå. Kartdata: OpenStreetMap. Adresser hämtas från kommunernas publicerade ärenden och geokodas till ungefärliga positioner.</small>
       </aside>
     </section>
   </>;

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Kyltornet | kommunbevakning",
-  description: "Bevakning av nya synliga kyltornsposter i Mellansverige."
+  description: "Bevakning av nya synliga kyltornsposter i svenska kommuners webbdiarier."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

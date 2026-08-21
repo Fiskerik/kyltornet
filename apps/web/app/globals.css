@@ -55,6 +55,22 @@ th { color: var(--muted); font-size: .72rem; letter-spacing: .08em; text-transfo
 .municipality-name { font-weight: 750; }
 .municipality-row { transition: background .16s ease; }
 .municipality-row:hover { background: #f5faf7; }
+.municipality-group-row { background: #edf7f2; }
+.municipality-group-row > td { border-top-color: #bdd9ce; }
+.municipality-group-toggle { display: inline-flex; align-items: center; gap: .65rem; min-height: 2.5rem; padding: 0; border: 0; color: var(--ink); background: transparent; text-align: left; }
+.municipality-group-toggle strong, .municipality-group-toggle small { display: block; }
+.municipality-group-toggle strong { font-size: .92rem; }
+.municipality-group-toggle small { margin-top: .18rem; color: var(--muted); font-size: .7rem; font-weight: 500; }
+.municipality-group-toggle:focus-visible { border-radius: .4rem; outline: 3px solid rgba(13,124,102,.28); outline-offset: .25rem; }
+.municipality-group-chevron { display: grid; place-items: center; flex: 0 0 auto; width: 1.45rem; height: 1.45rem; border: 1px solid #abd0c2; border-radius: 50%; color: var(--accent-dark); background: white; font-size: .85rem; }
+.municipality-group-count { color: var(--muted); font-size: .78rem; white-space: nowrap; }
+.municipality-group-count strong { color: var(--ink); font-size: .95rem; }
+.municipality-group-meta { color: var(--muted); font-size: .8rem; }
+.municipality-group-action { padding: .35rem .1rem; border: 0; background: transparent; }
+.municipality-child-row { background: #fbfdfc; }
+.municipality-child-row .municipality-name { position: relative; padding-left: 2.75rem; }
+.municipality-child-row .municipality-name::before { position: absolute; top: 0; bottom: 0; left: 1.35rem; width: 1px; background: #c8ddd4; content: ""; }
+.municipality-child-row .municipality-name::after { position: absolute; top: 50%; left: 1.35rem; width: .7rem; height: 1px; background: #c8ddd4; content: ""; }
 .municipality-link { display: inline-flex; align-items: center; min-height: 2rem; text-decoration: none; }
 .municipality-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: .2rem; }
 .row-action-cell { text-align: right; }

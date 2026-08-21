@@ -11,7 +11,7 @@ import {
   watches,
   type DashboardPreferences
 } from "@kyltornet/db";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { INTERVAL_OPTIONS } from "@kyltornet/core";
 import { parseSearchKeywords } from "../../../lib/search-keywords";
 
@@ -95,22 +95,38 @@ export async function PUT(request: Request) {
     const alertEmail = body.alertEmail;
     const defaultIntervalDays = body.defaultIntervalDays as (typeof INTERVAL_OPTIONS)[number];
     const now = new Date();
-    await db.transaction(async (tx) => {
-      if (keywordValues) {
-        for (const desired of keywordValues) {
-          await tx.insert(searchKeywords).values({ keyword: desired.keyword, normalizedKeyword: desired.normalizedKeyword, enabled: true, updatedAt: now }).onConflictDoUpdate({
+    const requestedWatches = ((body.watches ?? []) as Array<Record<string, unknown>>).filter(
+      (watch) =>
+        typeof watch.id === "string" &&
+        typeof watch.enabled === "boolean" &&
+        INTERVAL_OPTIONS.includes(watch.intervalDays as (typeof INTERVAL_OPTIONS)[number])
+    );
+    const requestedWatchIds = [...new Set(requestedWatches.map((watch) => watch.id as string))];
+    const watchRelations = requestedWatchIds.length > 0
+      ? await db
+          .select({ watchId: watches.id, sourceId: watches.sourceId, kind: sources.kind })
+          .from(watches)
+          .innerJoin(sources, eq(sources.id, watches.sourceId))
+          .where(inArray(watches.id, requestedWatchIds))
+      : [];
+    const relationByWatchId = new Map(watchRelations.map((relation) => [relation.watchId, relation]));
+
+    const writes = [
+      ...(keywordValues
+        ? [
+            db
+              .update(searchKeywords)
+              .set({ enabled: false, updatedAt: now })
+              .where(and(ne(searchKeywords.normalizedKeyword, "kyltorn"), eq(searchKeywords.enabled, true)))
+          ]
+        : []),
+      ...(keywordValues ?? []).map((desired) =>
+        db.insert(searchKeywords).values({ keyword: desired.keyword, normalizedKeyword: desired.normalizedKeyword, enabled: true, updatedAt: now }).onConflictDoUpdate({
             target: searchKeywords.normalizedKeyword,
             set: { keyword: desired.keyword, enabled: true, updatedAt: now }
-          });
-        }
-        const desiredNormalized = new Set(keywordValues.map((item) => item.normalizedKeyword));
-        for (const existing of existingKeywords) {
-          if (existing.normalizedKeyword !== "kyltorn" && !desiredNormalized.has(existing.normalizedKeyword) && existing.enabled) {
-            await tx.update(searchKeywords).set({ enabled: false, updatedAt: now }).where(eq(searchKeywords.id, existing.id));
-          }
-        }
-      }
-      await tx.insert(appSettings).values({
+          })
+      ),
+      db.insert(appSettings).values({
         id: 1,
         alertEmail,
         defaultIntervalDays,
@@ -124,16 +140,18 @@ export async function PUT(request: Request) {
           dashboardPreferences,
           updatedAt: now
         }
-      });
-      for (const watch of (body.watches ?? []) as Array<Record<string, unknown>>) {
-        if (typeof watch.id !== "string" || typeof watch.enabled !== "boolean" || !INTERVAL_OPTIONS.includes(watch.intervalDays as (typeof INTERVAL_OPTIONS)[number])) continue;
-        const relation = (await tx.select({ sourceId: watches.sourceId, kind: sources.kind }).from(watches).innerJoin(sources, eq(sources.id, watches.sourceId)).where(eq(watches.id, watch.id)))[0];
-        if (!relation) continue;
-        const enabled = relation.kind !== "unsupported" && watch.enabled;
-        await tx.update(watches).set({ enabled, intervalDays: watch.intervalDays as number, updatedAt: now }).where(eq(watches.id, watch.id));
-        await tx.update(sources).set({ enabled }).where(eq(sources.id, relation.sourceId));
-      }
-    });
+      }),
+      ...requestedWatches.flatMap((watch) => {
+        const relation = relationByWatchId.get(watch.id as string);
+        if (!relation) return [];
+        const enabled = relation.kind !== "unsupported" && (watch.enabled as boolean);
+        return [
+          db.update(watches).set({ enabled, intervalDays: watch.intervalDays as number, updatedAt: now }).where(eq(watches.id, watch.id as string)),
+          db.update(sources).set({ enabled }).where(eq(sources.id, relation.sourceId))
+        ];
+      })
+    ];
+    await db.batch([writes[0]!, ...writes.slice(1)]);
     const activeKeywords = keywordValues?.map((item) => item.keyword) ?? currentKeywords;
     return NextResponse.json({ ok: true, keywords: activeKeywords, dashboardPreferences });
   } catch (error) {

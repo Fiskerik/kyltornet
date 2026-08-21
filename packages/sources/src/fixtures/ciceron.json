@@ -1,0 +1,21 @@
+{
+  "search": { "result": "{\"hits\":1,\"date_from\":\"2026-08-20\",\"date_to\":\"2026-08-20\"}" },
+  "items": {
+    "results": [
+      {
+        "id": "0",
+        "doctype": 4,
+        "type": "Handling",
+        "title": "Anmälan om kyltorn, Industrigatan 1",
+        "contains_files": false,
+        "diarie": "202600091",
+        "diary_name": "MHN",
+        "object_link": "?t=4&d=167506&n=MHN"
+      }
+    ]
+  },
+  "detail": {
+    "type": 4,
+    "value": "{\"beskr\":\"Anmälan om kyltorn, Industrigatan 1\",\"ankomst_dat\":\"2026-08-19\",\"diarie\":\"2026/00091\",\"diary_description\":\"Miljö- och hälsoskyddsnämnden\",\"dok_id\":\"167506\",\"direction\":\"Inkommen\",\"files\":[]}"
+  }
+}

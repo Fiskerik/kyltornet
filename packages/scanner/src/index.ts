@@ -21,6 +21,7 @@ import {
   watches
 } from "@kyltornet/db";
 import {
+  collectCiceronRecords,
   collectEskilstunaRecords,
   collectHuddingeRecords,
   collectNorrkopingRecords,
@@ -68,6 +69,8 @@ async function collect(source: typeof sources.$inferSelect, input: { from: strin
   if (source.id === "manual-eskilstuna") return collectEskilstunaRecords(source.baseUrl ?? "https://www.eskilstuna.se/kommun-och-politik/ta-del-av-beslut/diarium/sok-i-kommunens-diarium", input);
   if (source.id === "manual-norrkoping") return collectNorrkopingRecords(source.baseUrl ?? "https://diariet.norrkoping.se", input);
   if (source.id === "manual-vasteras") return collectVasterasRecords(source.baseUrl ?? "https://e-diariet.vasteras.se", input);
+  if (source.id === "manual-boras") return collectCiceronRecords(source.baseUrl ?? "https://diarier.boras.se", "boras", input);
+  if (source.id === "manual-halmstad") return collectCiceronRecords(source.baseUrl ?? "https://diarium.halmstad.se", "halmstad", input);
   throw new Error(`Ingen adapter är implementerad för källan ${source.id}`);
 }
 

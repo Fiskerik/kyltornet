@@ -25,18 +25,28 @@ export async function seedDatabase(db: Database = createDb()) {
       solna: { id: "manual-solna", kind: "http-json", baseUrl: process.env.SOLNA_SOURCE_BASE_URL ?? "https://lexapi.solna.se/Lex2PublishWasm" },
       sodertalje: { id: "manual-sodertalje", kind: "http-json", baseUrl: process.env.SODERTALJE_SOURCE_BASE_URL ?? "https://diariet.sodertalje.se" },
       varmdo: { id: "manual-varmdo", kind: "html", baseUrl: process.env.VARMDO_SOURCE_BASE_URL ?? "https://varmdo.pj.360online.com" },
-      vasteras: { id: "manual-vasteras", kind: "http-json", baseUrl: process.env.VASTERAS_SOURCE_BASE_URL ?? "https://e-diariet.vasteras.se" }
+      vasteras: { id: "manual-vasteras", kind: "http-json", baseUrl: process.env.VASTERAS_SOURCE_BASE_URL ?? "https://e-diariet.vasteras.se" },
+      boras: { id: "manual-boras", kind: "http-json", baseUrl: process.env.BORAS_SOURCE_BASE_URL ?? "https://diarier.boras.se" },
+      halmstad: { id: "manual-halmstad", kind: "http-json", baseUrl: process.env.HALMSTAD_SOURCE_BASE_URL ?? "https://diarium.halmstad.se" }
+    }[municipality.id];
+    const unsupportedBaseUrl = {
+      gavle: "https://webbdiariet.gavle.se/",
+      lulea: "https://evolutioninternet.lulea.se/SearchCase.aspx",
+      umea: "https://umea.opengov.360online.com/"
     }[municipality.id];
     const sourceId = supported?.id ?? `manual-${municipality.id}`;
     return {
       id: sourceId,
       municipalityId: municipality.id,
       kind: supported?.kind ?? "unsupported",
-      baseUrl: supported?.baseUrl ?? null,
+      baseUrl: supported?.baseUrl ?? unsupportedBaseUrl ?? null,
       enabled: Boolean(supported)
     };
   });
   await db.insert(sources).values(sourceRows).onConflictDoNothing();
+  for (const source of sourceRows.filter((row) => row.kind === "unsupported" && row.baseUrl)) {
+    await db.update(sources).set({ baseUrl: source.baseUrl }).where(sql`${sources.id} = ${source.id} AND ${sources.kind} = 'unsupported' AND ${sources.baseUrl} IS NULL`);
+  }
   for (const source of sourceRows.filter((row) => row.kind !== "unsupported")) {
     const transitioned = await db.update(sources).set({ kind: source.kind, baseUrl: source.baseUrl, enabled: true }).where(sql`${sources.id} = ${source.id} AND ${sources.kind} = 'unsupported'`).returning({ id: sources.id });
     if (transitioned.length) await db.update(watches).set({ enabled: true, updatedAt: new Date() }).where(eq(watches.sourceId, source.id));

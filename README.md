@@ -9,11 +9,11 @@ Bevakning av nya synliga kyltornsposter i kommunala webbdiarier.
 3. Kör `pnpm db:migrate` och `pnpm db:seed` om du vill initiera databasen i förväg. Webbappen gör annars detta säkert vid första databasanropet.
 4. Kör `pnpm dev` och öppna `http://localhost:3000`.
 
-Kyltornet innehåller nu 31 kommuner i sex län: Stockholms läns 26 kommuner samt Eskilstuna, Gävle, Norrköping, Uppsala och Västerås. Kartan visar samma bevakningsområde och kontrollpanelen kan filtreras per län.
+Kyltornet innehåller nu 35 kommuner i tio län: Stockholms läns 26 kommuner samt Borås, Eskilstuna, Gävle, Halmstad, Luleå, Norrköping, Umeå, Uppsala och Västerås. Stockholms län visas som en sammanfattningsrad som kan fällas ut till de 26 kommunerna. Kontrollpanelen kan filtreras per län.
 
-Stockholm, Solna, Huddinge, Värmdö, Södertälje, Eskilstuna, Norrköping och Västerås använder verifierade publika HTTP-/JSON-flöden och behöver därför inte Playwright eller ScraperAPI. Gävle och Uppsala ligger kvar som manuella källor tills en relevant fungerande kommunal miljödiariesökning finns.
+Stockholm, Solna, Huddinge, Värmdö, Södertälje, Borås, Eskilstuna, Halmstad, Norrköping och Västerås använder verifierade publika HTTP-/JSON-flöden och behöver därför inte Playwright eller ScraperAPI. Gävle, Luleå, Umeå och Uppsala ligger kvar som manuella källor eftersom deras publika sökningar inte ger en verifierad komplett miljödiariehämtning.
 
-De tre nya automatiska källorna har uttryckliga begränsningar i kommunvyn: Eskilstuna bevakar endast publicerade handlingar från de senaste 62 dagarna, Norrköpings publika diarium saknar garanterad täckning av bygg- och miljökontorets verksamhet och Västerås e-diarium är under uppbyggnad med begränsad historik. En lyckad körning ska därför tolkas som lyckad hämtning av den publika källan — inte som ett komplett myndighetsregister.
+De automatiska källorna har uttryckliga begränsningar i kommunvyn. Exempelvis bevakar Eskilstuna endast publicerade handlingar från de senaste 62 dagarna, Halmstads publika sökning omfattar fem år, Norrköpings publika diarium saknar garanterad täckning av bygg- och miljökontorets verksamhet och Västerås e-diarium är under uppbyggnad. En lyckad körning ska därför tolkas som lyckad hämtning av den publika källan — inte som ett komplett myndighetsregister.
 
 Region Gävleborg, Region Uppsala och Länsstyrelsernas gemensamma diarium är användbara kompletterande källor men är inte primärkällor för kommunala kyltornsanmälningar. De kopplas därför inte felaktigt till en enskild kommun i denna version. Playwright finns kvar i worker-paketet för framtida källor där en riktig webbläsare krävs.
 
@@ -29,7 +29,7 @@ Första lyckade körningen per källa är alltid en tyst historisk baslinje. Han
 
 Urvalsvyn sparar sina filter och sin sortering i databasen när du väljer **Spara ändringar**. I Resultat kan du lägga till upp till 20 separata sökord eller fraser; de sparas omedelbart. `kyltorn` är obligatoriskt och utökas automatiskt med varianterna `kyl-torn` och `kyl torn`. Varje träff kopplas till alla sökord som gav utslag, även om ett eget sökord senare inaktiveras. Resultattabellens kugghjul visar eller döljer kolumner och sparar valet mellan sidbyten.
 
-Flikarna Resultat och Arkiv har fritext-, kommun-, status-, sökords-, kategori- och datumfilter. Ett ärende kan ha flera sökord och egna kategorier. Karta använder SCB:s förenklade CC0-kommungränser och OpenStreetMap. Nya adresser geokodas server-side via Nominatim med högst ett anrop per sekund och svaret cachelagras i databasen. Kartans högerspalt är en alternativ klickbar ärendelista; kommungränserna ligger under markörerna så att markörernas informationsrutor går att öppna. Sätt `GEOCODING_ENABLED=false` för att stänga av automatisk geokodning.
+Flikarna Resultat och Arkiv har fritext-, kommun-, status-, sökords-, kategori- och datumfilter. Ett ärende kan ha flera sökord och egna kategorier. Kartan använder SCB:s förenklade CC0-kommungränser där geometri har importerats och OpenStreetMap för hela Sverige. Nya adresser geokodas server-side via Nominatim med högst ett anrop per sekund och svaret cachelagras i databasen. Kartans högerspalt är en alternativ klickbar ärendelista; kommungränserna ligger under markörerna så att markörernas informationsrutor går att öppna. Sätt `GEOCODING_ENABLED=false` för att stänga av automatisk geokodning.
 
 ## Säkerhet
 

@@ -96,7 +96,15 @@ export const CENTRAL_SWEDEN_EXPANSION_MUNICIPALITIES: MunicipalitySeed[] = [
   { id: "vasteras", name: "Västerås", county: "Västmanlands län" }
 ];
 
+export const NATIONAL_EXPANSION_MUNICIPALITIES: MunicipalitySeed[] = [
+  { id: "boras", name: "Borås", county: "Västra Götalands län" },
+  { id: "halmstad", name: "Halmstad", county: "Hallands län" },
+  { id: "lulea", name: "Luleå", county: "Norrbottens län" },
+  { id: "umea", name: "Umeå", county: "Västerbottens län" }
+];
+
 export const MONITORED_MUNICIPALITIES: MunicipalitySeed[] = [
   ...STOCKHOLM_COUNTY_MUNICIPALITIES,
-  ...CENTRAL_SWEDEN_EXPANSION_MUNICIPALITIES
+  ...CENTRAL_SWEDEN_EXPANSION_MUNICIPALITIES,
+  ...NATIONAL_EXPANSION_MUNICIPALITIES
 ];

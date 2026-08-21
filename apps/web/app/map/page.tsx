@@ -22,5 +22,5 @@ export default async function MapPage() {
     loadError = error;
   }
   if (!mapRecords) return <AdminShell activeTab="map"><DatabaseNotice configured={Boolean(process.env.DATABASE_URL)} message={loadError instanceof Error ? loadError.message : undefined} /></AdminShell>;
-  return <AdminShell activeTab="map"><div className="section-heading"><p className="eyebrow">Geografisk överblick</p><h1>Karta</h1><p className="lede">Kyltornsärenden i det bevakade området i Mellansverige, med kommungränser och statusfärgade markörer.</p></div><MapLoader records={mapRecords} /></AdminShell>;
+  return <AdminShell activeTab="map"><div className="section-heading"><p className="eyebrow">Geografisk överblick</p><h1>Karta</h1><p className="lede">Kyltornsärenden i de bevakade delarna av Sverige, med kommungränser där geometri finns och statusfärgade markörer.</p></div><MapLoader records={mapRecords} /></AdminShell>;
 }
